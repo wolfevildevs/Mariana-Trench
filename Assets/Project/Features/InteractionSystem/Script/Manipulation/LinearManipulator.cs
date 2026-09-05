@@ -1,89 +1,74 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 
-public class LinearManipulator : Manipulator
+namespace Project.Features.InteractionSystem
 {
-    [Header("Movement")]
-    [SerializeField] private Transform target;
-    [SerializeField] private Transform reference;
-
-    [SerializeField] private Vector3 localAxis = Vector3.forward;
-
-    [Header("Limits")]
-    [SerializeField] private float minDistance = 0f;
-    [SerializeField] private float maxDistance = 0.6f;
-
-    private Vector3 startLocalPosition;
-
-    private Plane interactionPlane;
-    private Vector3 startMouseWorldPosition;
-    private float startDistance;
-
-    public override void Begin(Camera cam, Interactable targetInteractable)
+    public class LinearManipulator : Manipulator
     {
-        base.Begin(cam, targetInteractable);
+        [Header("Movement")]
+        [SerializeField] private Transform target;
+        [SerializeField] private Vector3 localAxis = Vector3.forward;
+        [SerializeField] private float minDistance = 0f;
+        [SerializeField] private float maxDistance = 0.5f;
+        [SerializeField] private float sensitivity = 0.01f;
+        [SerializeField] private bool invertDirection;
+        [SerializeField] private bool useVerticalMouseInput;
 
-        if (target == null)
-            target = transform;
+        private Vector3 initialLocalPosition;
+        private float currentDistance;
 
-        if (reference == null)
-            reference = transform.parent;
-
-        startLocalPosition = target.localPosition;
-
-        Vector3 worldAxis = reference.TransformDirection(localAxis.normalized);
-
-        // Plane perpendicular to the movement axis
-        interactionPlane = new Plane(worldAxis, target.position);
-
-        // Get initial mouse position
-        Ray ray = interactionCamera.ScreenPointToRay(
-            Mouse.current.position.ReadValue()
-        );
-
-        if (interactionPlane.Raycast(ray, out float enter))
+        private void Awake()
         {
-            startMouseWorldPosition = ray.GetPoint(enter);
+            if (target == null)
+                target = transform;
+
+            if (localAxis.sqrMagnitude < 0.0001f)
+                localAxis = Vector3.forward;
+
+            initialLocalPosition = target.localPosition;
         }
 
-        startDistance = 0f;
-    }
-
-    public override void Manipulate(Vector2 mousePosition, Vector2 mouseDelta)
-    {
-        Ray ray = interactionCamera.ScreenPointToRay(mousePosition);
-
-        if (!interactionPlane.Raycast(ray, out float enter))
-            return;
-
-        Vector3 currentMouseWorldPosition = ray.GetPoint(enter);
-
-        Vector3 worldAxis =
-            reference.TransformDirection(localAxis.normalized);
-
-        // Mouse movement along the object's movement axis
-        float mouseMovement = Vector3.Dot(
-            currentMouseWorldPosition - startMouseWorldPosition,
-            worldAxis
-        );
-
-        float distance = Mathf.Clamp(
-            startDistance + mouseMovement,
-            minDistance,
-            maxDistance
-        );
-
-        target.localPosition =
-            startLocalPosition + localAxis.normalized * distance;
-
-        if (Mathf.Approximately(distance, maxDistance))
+        public override void Begin()
         {
-            Complete();
+            base.Begin();
+            ResetManipulation();
         }
-    }
 
-    public override void End()
-    {
-        base.End();
+        public override void Manipulate(
+            Vector2 mousePosition,
+            Vector2 mouseDelta)
+        {
+            float input = useVerticalMouseInput
+                ? mouseDelta.y
+                : mouseDelta.x;
+
+            if (invertDirection)
+                input = -input;
+
+            currentDistance += input * sensitivity;
+
+            currentDistance = Mathf.Clamp(
+                currentDistance,
+                minDistance,
+                maxDistance
+            );
+
+            target.localPosition =
+                initialLocalPosition +
+                localAxis.normalized * currentDistance;
+
+            IsComplete = Mathf.Approximately(
+                currentDistance,
+                maxDistance
+            );
+        }
+
+        public override void ResetManipulation()
+        {
+            currentDistance = 0f;
+            IsComplete = false;
+
+            if (target != null)
+                target.localPosition = initialLocalPosition;
+        }
     }
 }

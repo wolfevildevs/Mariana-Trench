@@ -1,121 +1,82 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 
-public class InteractionManager : MonoBehaviour
+namespace Project.Features.InteractionSystem
 {
-    [Header("Camera")]
-    [SerializeField] private Camera playerCamera;
-    [SerializeField] private float interactDistance = 3f;
-
-    [Header("Player Control")]
-    [SerializeField] private Behaviour playerMovement;
-    [SerializeField] private Behaviour playerLook;
-
-    [Header("Input")]
-    [SerializeField] private InputActionReference interactAction;
-    [SerializeField] private InputActionReference mousePointAction;
-    [SerializeField] private InputActionReference mouseDeltaAction;
-
-    private Interactable current;
-    private Manipulator activeManipulator;
-
-    private bool movementWasEnabled;
-    private bool lookWasEnabled;
-
-    private void OnEnable()
+    [RequireComponent(typeof(InteractionInput))]
+    [RequireComponent(typeof(InteractionLock))]
+    public class InteractionManager : MonoBehaviour
     {
-        interactAction?.action.Enable();
-        mousePointAction?.action.Enable();
-        mouseDeltaAction?.action.Enable();
-    }
+        [Header("Detection")]
+        [SerializeField] private float interactionDistance = 3f;
+        [SerializeField] private LayerMask interactionLayers;
 
-    private void OnDisable()
-    {
-        StopInteraction();
+        private InteractionContext context;
+        private InteractionStateMachine stateMachine;
+        private InteractionInput input;
 
-        interactAction?.action.Disable();
-        mousePointAction?.action.Disable();
-        mouseDeltaAction?.action.Disable();
-    }
-
-    private void Update()
-    {
-        // أثناء التفاعل
-        if (activeManipulator != null)
+        private void Awake()
         {
-            Vector2 point = mousePointAction.action.ReadValue<Vector2>();
-            Vector2 delta = mouseDeltaAction.action.ReadValue<Vector2>();
+            InitializeContext();
+            InitializeInput();
+            InitializeStateMachine();
+        }
 
-            activeManipulator.Manipulate(point, delta);
+        private void Update()
+        {
+            UpdateContextInput();
+            stateMachine?.Update();
+        }
 
-            if (!interactAction.action.IsPressed())
+        private void InitializeContext()
+        {
+            context = new InteractionContext
             {
-                StopInteraction();
+                Player = gameObject,
+                PlayerCamera = Camera.main,
+                InteractionLock = GetComponent<IInteractionLock>(),
+                InteractionDistance = interactionDistance,
+                InteractionLayers = interactionLayers
+            };
+        }
+
+        private void InitializeInput()
+        {
+            input = GetComponent<InteractionInput>();
+
+            if (input == null)
+            {
+                Debug.LogError(
+                    "InteractionManager requires InteractionInput.",
+                    this
+                );
             }
-
-            return;
         }
 
-        Detect();
-
-        if (current != null &&
-            interactAction.action.WasPressedThisFrame())
+        private void InitializeStateMachine()
         {
-            StartInteraction(current);
+            stateMachine = new InteractionStateMachine();
+
+            stateMachine.Initialize(
+                new IdleState(
+                    context,
+                    stateMachine
+                )
+            );
         }
-    }
 
-    private void Detect()
-    {
-        current = null;
-
-        Ray ray = playerCamera.ViewportPointToRay(
-            new Vector3(0.5f, 0.5f, 0f)
-        );
-
-        if (Physics.Raycast(ray, out RaycastHit hit, interactDistance))
+        private void UpdateContextInput()
         {
-            current = hit.collider.GetComponentInParent<Interactable>();
+            if (input == null)
+                return;
+
+            context.MousePosition = input.MousePosition;
+            context.MouseDelta = input.MouseDelta;
+
+            context.IsInteractPressed = input.IsInteractPressed;
+            context.WasInteractPressedThisFrame =
+                input.WasInteractPressedThisFrame;
+            context.WasInteractReleasedThisFrame =
+                input.WasInteractReleasedThisFrame;
         }
-    }
-
-    private void StartInteraction(Interactable target)
-    {
-        if (!target.CanInteract())
-            return;
-
-        activeManipulator = target.GetComponent<Manipulator>();
-
-        if (activeManipulator == null)
-            return;
-
-        if (playerMovement != null)
-        {
-            movementWasEnabled = playerMovement.enabled;
-            playerMovement.enabled = false;
-        }
-
-        if (playerLook != null)
-        {
-            lookWasEnabled = playerLook.enabled;
-            playerLook.enabled = false;
-        }
-
-        activeManipulator.Begin(playerCamera, target);
-    }
-
-    private void StopInteraction()
-    {
-        if (activeManipulator != null)
-        {
-            activeManipulator.End();
-            activeManipulator = null;
-        }
-
-        if (playerMovement != null)
-            playerMovement.enabled = movementWasEnabled;
-
-        if (playerLook != null)
-            playerLook.enabled = lookWasEnabled;
     }
 }
