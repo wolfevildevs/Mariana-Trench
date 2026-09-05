@@ -1,70 +1,77 @@
 using UnityEngine;
 
-public class CircularManipulator : Manipulator
+namespace Project.Features.InteractionSystem
 {
-    [Header("Rotation")]
-    [SerializeField] private Transform target;
-    [SerializeField] private Vector3 localRotationAxis = Vector3.forward;
-
-    [Header("Limits")]
-    [SerializeField] private float minAngle = 0f;
-    [SerializeField] private float maxAngle = 360f;
-
-    [Header("Settings")]
-    [SerializeField] private float sensitivity = 1f;
-    [SerializeField] private bool invertDirection = false;
-
-    private float currentAngle;
-
-    public override void Begin(Camera cam, Interactable targetInteractable)
+    public class CircularManipulator : Manipulator
     {
-        base.Begin(cam, targetInteractable);
+        [Header("Rotation")]
+        [SerializeField] private Transform target;
+        [SerializeField] private Vector3 localRotationAxis = Vector3.forward;
+        [SerializeField] private float minAngle = 0f;
+        [SerializeField] private float maxAngle = 360f;
+        [SerializeField] private float sensitivity = 1f;
+        [SerializeField] private bool invertDirection;
+        [SerializeField] private bool useVerticalMouseInput;
 
-        if (target == null)
-            target = transform;
+        private Quaternion initialLocalRotation;
+        private float currentAngle;
 
-        currentAngle = 0f;
-    }
-
-    public override void Manipulate(Vector2 mousePosition, Vector2 mouseDelta)
-    {
-        // نحول حركة الماوس إلى حركة دائرية
-        float horizontal = mouseDelta.x;
-        float vertical = mouseDelta.y;
-
-        // الحركة الدائرية تعتمد على مجموع حركة الماوس
-        float rotationInput = horizontal - vertical;
-
-        if (invertDirection)
-            rotationInput = -rotationInput;
-
-        // تحويل حركة الماوس إلى درجات دوران
-        float deltaAngle = rotationInput * sensitivity;
-
-        currentAngle += deltaAngle;
-
-        // تطبيق الحدود
-        currentAngle = Mathf.Clamp(
-            currentAngle,
-            minAngle,
-            maxAngle
-        );
-
-        // تطبيق الدوران
-        target.localRotation = Quaternion.AngleAxis(
-            currentAngle,
-            localRotationAxis.normalized
-        );
-
-        // إكمال التفاعل
-        if (Mathf.Approximately(currentAngle, maxAngle))
+        private void Awake()
         {
-            Complete();
-        }
-    }
+            if (target == null)
+                target = transform;
 
-    public override void End()
-    {
-        base.End();
+            if (localRotationAxis.sqrMagnitude < 0.0001f)
+                localRotationAxis = Vector3.forward;
+
+            initialLocalRotation = target.localRotation;
+        }
+
+        public override void Begin()
+        {
+            base.Begin();
+            ResetManipulation();
+        }
+
+        public override void Manipulate(
+            Vector2 mousePosition,
+            Vector2 mouseDelta)
+        {
+            float input = useVerticalMouseInput
+                ? mouseDelta.y
+                : mouseDelta.x;
+
+            if (invertDirection)
+                input = -input;
+
+            currentAngle += input * sensitivity;
+
+            currentAngle = Mathf.Clamp(
+                currentAngle,
+                minAngle,
+                maxAngle
+            );
+
+            target.localRotation =
+                initialLocalRotation *
+                Quaternion.AngleAxis(
+                    currentAngle,
+                    localRotationAxis.normalized
+                );
+
+            IsComplete = Mathf.Approximately(
+                currentAngle,
+                maxAngle
+            );
+        }
+
+        public override void ResetManipulation()
+        {
+            currentAngle = 0f;
+            IsComplete = false;
+
+            if (target != null)
+                target.localRotation = initialLocalRotation;
+        }
     }
 }
