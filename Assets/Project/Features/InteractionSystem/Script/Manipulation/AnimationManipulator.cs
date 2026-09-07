@@ -7,8 +7,16 @@ namespace Project.Features.InteractionSystem
     /// Fake / animation-driven manipulation.
     /// Mouse input controls an ordered animation sequence.
     /// Each part plays once, then waits for the configured cooldown.
+    ///
+    /// Optional Cancel On Release:
+    /// every part can define its own cancel animation. If the player
+    /// explicitly releases the interaction button before completion,
+    /// CancellingState plays the cancel animation that belongs to the
+    /// current sequence part.
     /// </summary>
-    public class AnimationManipulator : Manipulator
+    public class AnimationManipulator :
+        Manipulator,
+        IInteractionCancelable
     {
         public enum MouseInputMode
         {
@@ -20,8 +28,11 @@ namespace Project.Features.InteractionSystem
         [Serializable]
         public class AnimationPart
         {
-            [Tooltip("Animator state name for this part.")]
+            [Tooltip("Animator state played to progress this part.")]
             public string animationName;
+
+            [Tooltip("Animator state played when E is released while this is the current part. Leave empty to use the normal Release/Reset path.")]
+            public string cancelAnimationName;
         }
 
         [Header("Animator")]
@@ -49,6 +60,18 @@ namespace Project.Features.InteractionSystem
         [Tooltip("Delay after a part finishes before the next part can accept input.")]
         [SerializeField, Min(0f)] private float partCooldown = 1f;
 
+        [Header("Cancel On Release")]
+        [Tooltip("Allow the current part's dedicated cancel animation to play when the player explicitly releases E before completion.")]
+        [SerializeField] private bool enableCancelOnRelease;
+
+        [Tooltip("Optional fixed-time blend into the current part's cancel state. Set to 0 for an immediate Animator.Play.")]
+        [SerializeField, Min(0f)] private float cancelTransitionDuration = 0f;
+
+        // Legacy field kept intentionally so existing scenes/prefabs that used
+        // the old single global cancel animation do not silently lose behaviour.
+        // New setups should use AnimationPart.cancelAnimationName instead.
+        [SerializeField, HideInInspector] private string cancelAnimationName;
+
         private int currentPartIndex;
         private float accumulatedInput;
         private float cooldownTimer;
@@ -58,8 +81,22 @@ namespace Project.Features.InteractionSystem
 
         private int currentStateHash;
 
+        private bool cancelPlaying;
+        private bool cancelComplete;
+        private int cancelStateHash;
+        private int cancelPartIndex = -1;
+
         private float originalAnimatorSpeed = 1f;
         private bool animatorSpeedCaptured;
+
+        public bool CanCancelOnRelease =>
+            enableCancelOnRelease &&
+            TryGetCancelAnimationName(
+                currentPartIndex,
+                out _
+            );
+
+        public bool IsCancelComplete => cancelComplete;
 
         private void Awake()
         {
@@ -70,6 +107,10 @@ namespace Project.Features.InteractionSystem
             sensitivity = Mathf.Max(0.0001f, sensitivity);
             inputPerPart = Mathf.Max(0.0001f, inputPerPart);
             partCooldown = Mathf.Max(0f, partCooldown);
+            cancelTransitionDuration = Mathf.Max(
+                0f,
+                cancelTransitionDuration
+            );
         }
 
         private void OnValidate()
@@ -78,6 +119,10 @@ namespace Project.Features.InteractionSystem
             sensitivity = Mathf.Max(0.0001f, sensitivity);
             inputPerPart = Mathf.Max(0.0001f, inputPerPart);
             partCooldown = Mathf.Max(0f, partCooldown);
+            cancelTransitionDuration = Mathf.Max(
+                0f,
+                cancelTransitionDuration
+            );
 
             EnsurePartArray();
         }
@@ -94,6 +139,10 @@ namespace Project.Features.InteractionSystem
 
             partPlaying = false;
             waitingForFreshInput = false;
+
+            cancelPlaying = false;
+            cancelComplete = false;
+            cancelPartIndex = -1;
 
             IsComplete = false;
 
@@ -152,15 +201,6 @@ namespace Project.Features.InteractionSystem
 
             if (mouseInputMode != MouseInputMode.Magnitude)
             {
-                // Direction-aware modes.
-                //
-                // Normal:
-                //   Positive input = valid direction
-                //   Negative input = ignored
-                //
-                // Inverted:
-                //   Negative input becomes positive
-                //   Positive input becomes ignored
                 if (invertDirection)
                     input = -input;
 
@@ -180,7 +220,6 @@ namespace Project.Features.InteractionSystem
                 return;
 
             accumulatedInput = 0f;
-
             PlayCurrentPart();
         }
 
@@ -193,6 +232,10 @@ namespace Project.Features.InteractionSystem
             partPlaying = false;
             waitingForFreshInput = false;
 
+            cancelPlaying = false;
+            cancelComplete = false;
+            cancelPartIndex = -1;
+
             IsComplete = false;
 
             PauseAtCurrentPartStart();
@@ -202,9 +245,130 @@ namespace Project.Features.InteractionSystem
         {
             partPlaying = false;
 
-            // Keep the final animation pose frozen.
+            // Freeze the pose at the moment the active manipulation ends.
             if (animator != null)
                 animator.speed = 0f;
+        }
+
+        public void BeginCancel()
+        {
+            cancelPlaying = false;
+            cancelComplete = false;
+            cancelPartIndex = -1;
+
+            if (!enableCancelOnRelease)
+            {
+                cancelComplete = true;
+                return;
+            }
+
+            if (!HasValidAnimator())
+            {
+                cancelComplete = true;
+                return;
+            }
+
+            if (!TryGetCancelAnimationName(
+                    currentPartIndex,
+                    out string currentCancelAnimation))
+            {
+                cancelComplete = true;
+                return;
+            }
+
+            CaptureAnimatorSpeed();
+
+            cancelPartIndex = currentPartIndex;
+            cancelStateHash =
+                Animator.StringToHash(currentCancelAnimation);
+
+            if (!animator.HasState(
+                    layerIndex,
+                    cancelStateHash))
+            {
+                Debug.LogError(
+                    $"AnimationManipulator on '{gameObject.name}' " +
+                    $"could not find Cancel Animator State " +
+                    $"'{currentCancelAnimation}' for Part " +
+                    $"{cancelPartIndex + 1} on layer {layerIndex}.",
+                    this
+                );
+
+                cancelComplete = true;
+                return;
+            }
+
+            if (cancelTransitionDuration > 0f)
+            {
+                animator.CrossFadeInFixedTime(
+                    currentCancelAnimation,
+                    cancelTransitionDuration,
+                    layerIndex,
+                    0f
+                );
+            }
+            else
+            {
+                animator.Play(
+                    currentCancelAnimation,
+                    layerIndex,
+                    0f
+                );
+            }
+
+            animator.speed = animatorSpeedCaptured
+                ? originalAnimatorSpeed
+                : 1f;
+
+            animator.Update(0f);
+            cancelPlaying = true;
+        }
+
+        public void UpdateCancel()
+        {
+            if (cancelComplete)
+                return;
+
+            if (!cancelPlaying)
+            {
+                cancelComplete = true;
+                return;
+            }
+
+            if (!HasValidAnimator())
+            {
+                cancelPlaying = false;
+                cancelComplete = true;
+                return;
+            }
+
+            AnimatorStateInfo stateInfo =
+                animator.GetCurrentAnimatorStateInfo(layerIndex);
+
+            bool correctState =
+                stateInfo.shortNameHash == cancelStateHash ||
+                stateInfo.fullPathHash == cancelStateHash;
+
+            if (!correctState)
+                return;
+
+            if (stateInfo.loop)
+            {
+                Debug.LogWarning(
+                    $"Cancel animation for Part {cancelPartIndex + 1} " +
+                    $"must be Non-Looping.",
+                    this
+                );
+
+                return;
+            }
+
+            if (stateInfo.normalizedTime < 1f)
+                return;
+
+            animator.speed = 0f;
+            cancelPlaying = false;
+            cancelComplete = true;
         }
 
         private float GetMouseInput(Vector2 mouseDelta)
@@ -239,7 +403,6 @@ namespace Project.Features.InteractionSystem
             currentStateHash =
                 Animator.StringToHash(animationName);
 
-            // Safety check before calling Animator.Play.
             if (!animator.HasState(
                     layerIndex,
                     currentStateHash))
@@ -265,7 +428,6 @@ namespace Project.Features.InteractionSystem
                 : 1f;
 
             animator.Update(0f);
-
             partPlaying = true;
         }
 
@@ -281,7 +443,6 @@ namespace Project.Features.InteractionSystem
             if (!correctState)
                 return;
 
-            // Animation parts are expected to be non-looping.
             if (stateInfo.loop)
             {
                 Debug.LogWarning(
@@ -297,25 +458,19 @@ namespace Project.Features.InteractionSystem
             if (stateInfo.normalizedTime < 1f)
                 return;
 
-            // Freeze finished part.
             animator.speed = 0f;
-
             partPlaying = false;
 
             currentPartIndex++;
 
-            // Sequence complete.
             if (currentPartIndex >= partCount)
             {
                 IsComplete = true;
                 return;
             }
 
-            // Start cooldown before allowing the next part.
             accumulatedInput = 0f;
             cooldownTimer = partCooldown;
-
-            // If cooldown is zero, still require new input.
             waitingForFreshInput = true;
         }
 
@@ -360,6 +515,38 @@ namespace Project.Features.InteractionSystem
             animator.Update(0f);
         }
 
+        private bool TryGetCancelAnimationName(
+            int partIndex,
+            out string animationName)
+        {
+            animationName = null;
+
+            if (parts != null &&
+                partIndex >= 0 &&
+                partIndex < partCount &&
+                partIndex < parts.Length &&
+                parts[partIndex] != null &&
+                !string.IsNullOrWhiteSpace(
+                    parts[partIndex].cancelAnimationName
+                ))
+            {
+                animationName =
+                    parts[partIndex].cancelAnimationName;
+
+                return true;
+            }
+
+            // Backward-compatible fallback for prefabs/scenes that still
+            // contain the old single global cancelAnimationName value.
+            if (!string.IsNullOrWhiteSpace(cancelAnimationName))
+            {
+                animationName = cancelAnimationName;
+                return true;
+            }
+
+            return false;
+        }
+
         private bool HasValidAnimator()
         {
             return animator != null &&
@@ -386,10 +573,12 @@ namespace Project.Features.InteractionSystem
                 parts = Array.Empty<AnimationPart>();
 
             if (parts.Length != partCount)
+            {
                 Array.Resize(
                     ref parts,
                     partCount
                 );
+            }
 
             for (int i = 0; i < parts.Length; i++)
             {

@@ -40,8 +40,19 @@ namespace Project.Features.InteractionSystem
                 return;
             }
 
-            if (context.WasInteractReleasedThisFrame ||
-                !context.IsInteractPressed)
+            // Dedicated cancel animation is allowed ONLY for an explicit
+            // interaction-button release frame. A generic !IsInteractPressed
+            // fallback still uses the normal Release path.
+            if (context.WasInteractReleasedThisFrame)
+            {
+                if (TryStartCancelOnRelease())
+                    return;
+
+                Release();
+                return;
+            }
+
+            if (!context.IsInteractPressed)
             {
                 Release();
                 return;
@@ -80,6 +91,25 @@ namespace Project.Features.InteractionSystem
                 activeManipulator.End();
 
             activeManipulator = null;
+        }
+
+        private bool TryStartCancelOnRelease()
+        {
+            if (!(activeManipulator is IInteractionCancelable cancelable))
+                return false;
+
+            if (!cancelable.CanCancelOnRelease)
+                return false;
+
+            stateMachine.ChangeState(
+                new CancellingState(
+                    context,
+                    stateMachine,
+                    cancelable
+                )
+            );
+
+            return true;
         }
 
         private void Release()

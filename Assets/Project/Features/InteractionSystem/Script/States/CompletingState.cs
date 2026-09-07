@@ -36,9 +36,23 @@ namespace Project.Features.InteractionSystem
                 return;
             }
 
+            IManipulator manipulator = context.CurrentManipulator;
+
+            // Completion policy is optional so custom IManipulator
+            // implementations that do not use Manipulator keep the
+            // original "can interact again" behaviour.
+            if (manipulator is IInteractionCompletionPolicy completionPolicy &&
+                !completionPolicy.AllowReinteractionAfterComplete)
+            {
+                interactable.SetInteractable(false);
+            }
+
             IInteractionAnimation animation =
                 interactable.InteractionAnimation;
 
+            // Fire OnComplete after applying the completion policy.
+            // This lets external gameplay code deliberately override the
+            // interactable state from the event if needed.
             interactable.TriggerComplete();
 
             if (IsAlive(animation))
