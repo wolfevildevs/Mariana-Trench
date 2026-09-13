@@ -18956,9 +18956,6 @@ GameObject:
   - component: {fileID: 1353449868}
   - component: {fileID: 1353449869}
   - component: {fileID: 1353449871}
-  - component: {fileID: 1353449870}
-  - component: {fileID: 1353449872}
-  - component: {fileID: 1353449873}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -19007,28 +19004,6 @@ CapsuleCollider:
   m_Height: 2
   m_Direction: 1
   m_Center: {x: 0, y: 1, z: 0}
---- !u!114 &1353449870
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1353449867}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 27e417d297b188144accd45c3be519d1, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PlayerController
-  walkSpeed: 4
-  jumpHeight: 1.5
-  gravity: -20
-  groundCheck: {fileID: 1691556121}
-  groundDistance: 0.2
-  groundMask:
-    serializedVersion: 2
-    m_Bits: 8
-  moveAction: {fileID: -1680190386980627800, guid: 052faaac586de48259a63d0c4782560b, type: 3}
-  jumpAction: {fileID: -2099379676528639254, guid: 052faaac586de48259a63d0c4782560b, type: 3}
 --- !u!143 &1353449871
 CharacterController:
   m_ObjectHideFlags: 0
@@ -19054,42 +19029,6 @@ CharacterController:
   m_SkinWidth: 0.08
   m_MinMoveDistance: 0.001
   m_Center: {x: 0, y: 1, z: 0}
---- !u!114 &1353449872
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1353449867}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6b972418b680eaa4a9165fafdee3399f, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PlayerLook
-  cameraRoot: {fileID: 1545680977}
-  sensitivity: 0.1
-  minPitch: -90
-  maxPitch: 90
-  lookAction: {fileID: -5630151704836100654, guid: 052faaac586de48259a63d0c4782560b, type: 3}
---- !u!114 &1353449873
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1353449867}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 9b63bb284fe90f349a5f7599914d0777, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::InteractionManager
-  playerCamera: {fileID: 330585545}
-  interactDistance: 3
-  playerMovement: {fileID: 1353449870}
-  playerLook: {fileID: 1353449872}
-  interactAction: {fileID: 1781555164194001046, guid: 052faaac586de48259a63d0c4782560b, type: 3}
-  mousePointAction: {fileID: 2076645673333733544, guid: 052faaac586de48259a63d0c4782560b, type: 3}
-  mouseDeltaAction: {fileID: -2869661013363688653, guid: 052faaac586de48259a63d0c4782560b, type: 3}
 --- !u!1 &1364775422
 GameObject:
   m_ObjectHideFlags: 0

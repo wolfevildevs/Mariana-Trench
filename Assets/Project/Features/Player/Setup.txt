@@ -1,0 +1,80 @@
+1) Standing_Locomotion
+داخلها:
+
+Blend Type: 2D Simple Directional
+Parameters: MoveX + MoveY
+
+Animation	X	Y
+Idle	0	0
+Walk Forward	0	1
+Walk Backward	0	-1
+Strafe Left	-1	0
+Strafe Right	1	0
+
+
+2) Standing_Run
+نفس الإعداد:
+
+Blend Type: 2D Simple Directional
+Parameters: MoveX + MoveY
+
+Animation	X	Y
+Run Forward	0	1
+Run Backward	0	-1
+Run Left	-1	0
+Run Right	1	0
+
+3) Crouch_Locomotion
+Blend Type: 2D Simple Directional
+Parameters: MoveX + MoveY
+
+Animation	X	Y
+Crouch Idle	0	0
+Crouch Forward	0	1
+Crouch Backward	0	-1
+Crouch Left	-1	0
+Crouch Right	1	0
+
+4) Prone_Locomotion
+نفس الشيء:
+
+Blend Type: 2D Simple Directional
+Parameters: MoveX + MoveY
+
+Animation	X	Y
+Prone Idle	0	0
+Crawl Forward	0	1
+Crawl Backward	0	-1
+Crawl Left	-1	0
+Crawl Right	1	0
+
+لو معندكش كل Prone animations دلوقتي، عادي؛ حط المتاح فقط مؤقتًا.
+
+الـTransitions
+
+في كل Transition حاليًا:
+
+Has Exit Time = OFF
+Transition Duration = 0.1 تقريبًا
+
+ثم اعمل التوصيلات دي:
+
+Standing_Locomotion → Standing_Run
+Running = true
+Standing_Run → Standing_Locomotion
+Running = false
+Standing_Locomotion → Crouch_Locomotion
+Crouching = true
+Standing_Run → Crouch_Locomotion
+Crouching = true
+Crouch_Locomotion → Standing_Locomotion
+Crouching = false
+Prone = false
+Crouch_Locomotion → Prone_Locomotion
+Prone = true
+Prone_Locomotion → Crouch_Locomotion
+Prone = false
+Crouching = true
+Prone_Locomotion → Standing_Locomotion
+Prone = false
+Crouching = false
