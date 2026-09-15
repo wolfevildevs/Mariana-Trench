@@ -2,26 +2,59 @@ using UnityEngine;
 
 public class FlashlightController : MonoBehaviour
 {
-    [SerializeField] private Light flashlight;
+    [Header("References")]
+    [SerializeField] private Transform flashlightSocket;
+    [SerializeField] private Transform playerCamera;
+    [SerializeField] private Transform flashlightLight;
 
-    private bool isOn = false;
+    [Header("Aim")]
+    [SerializeField] private float maxAimDistance = 100f;
+    [SerializeField] private LayerMask aimMask = ~0;
 
-    private void Start()
+    [Header("Smoothing")]
+    [SerializeField] private float positionSmooth = 20f;
+    [SerializeField] private float rotationSmooth = 15f;
+
+    private void LateUpdate()
     {
-        flashlight.enabled = isOn;
-    }
+        if (flashlightSocket == null ||
+            playerCamera == null ||
+            flashlightLight == null)
+            return;
 
-    private void Update()
-    {
-        if (Input.GetKeyDown(KeyCode.F))
+        Vector3 targetPoint;
+
+        Ray ray = new Ray(playerCamera.position, playerCamera.forward);
+
+        if (Physics.Raycast(ray, out RaycastHit hit, maxAimDistance, aimMask))
         {
-            ToggleFlashlight();
+            targetPoint = hit.point;
         }
-    }
+        else
+        {
+            targetPoint =
+                playerCamera.position +
+                playerCamera.forward * maxAimDistance;
+        }
 
-    private void ToggleFlashlight()
-    {
-        isOn = !isOn;
-        flashlight.enabled = isOn;
+        // Position follows the flashlight in the player's hand
+        flashlightLight.position = Vector3.Lerp(
+            flashlightLight.position,
+            flashlightSocket.position,
+            positionSmooth * Time.deltaTime
+        );
+
+        // Light aims toward where the player is looking
+        Vector3 direction =
+            (targetPoint - flashlightLight.position).normalized;
+
+        Quaternion targetRotation =
+            Quaternion.LookRotation(direction);
+
+        flashlightLight.rotation = Quaternion.Slerp(
+            flashlightLight.rotation,
+            targetRotation,
+            rotationSmooth * Time.deltaTime
+        );
     }
 }

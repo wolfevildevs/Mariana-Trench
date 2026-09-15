@@ -3,7 +3,8 @@ using UnityEngine;
 
 /// <summary>
 /// Core player locomotion controller. Handles movement, sprinting, gravity, animation-timed jumping,
-/// stance changes, CharacterController resizing, stance clearance checks, and crouch/prone penetration prevention.
+/// stance changes, CharacterController resizing, stance clearance checks, crouch/prone penetration prevention,
+/// head/camera movement and rotation clearance, and collision-safe yaw rotation with optional automatic wall clearance nudging.
 /// </summary>
 [DisallowMultipleComponent]
 
@@ -99,6 +100,46 @@ public class PlayerMotor : MonoBehaviour
     [Tooltip("Small gap kept between the prone body volume and an obstacle while moving.")]
     [Min(0f)] [SerializeField] private float proneMoveSkin = 0.03f;
 
+    [Header("Head / Camera Clearance")]
+    [Tooltip("Prevents player movement from carrying the head/camera clearance volume into blocking geometry. The camera itself is never repositioned by this system.")]
+    [SerializeField] private bool preventHeadCameraPenetration = true;
+    [Tooltip("Optional transform used as the base position of the head/camera clearance sphere. Create an empty object near the eyes/head for direct visual control. If left empty, the gameplay camera is used.")]
+    [SerializeField] private Transform headClearanceProbe;
+    [Tooltip("Additional position offset applied on top of the probe position. Use this to fine-tune the clearance sphere without moving the probe object itself.")]
+    [SerializeField] private Vector3 headClearanceOffset = Vector3.zero;
+    [Tooltip("When enabled, Head Clearance Offset is interpreted in PlayerRoot local space. When disabled, the offset is interpreted in world space.")]
+    [SerializeField] private bool useLocalHeadClearanceOffset = true;
+    [Tooltip("Gameplay camera reference used as a fallback probe and optionally to respect the Near Clip Plane. Automatically resolved from children when left empty.")]
+    [SerializeField] private Camera playerCamera;
+    [Tooltip("Layers that block head/camera movement. Player-owned colliders are ignored automatically.")]
+    [SerializeField] private LayerMask headClearanceBlockMask = ~0;
+    [Tooltip("Radius of the head/camera clearance sphere used to stop player movement before the view reaches geometry.")]
+    [Min(0.01f)] [SerializeField] private float headClearanceRadius = 0.08f;
+    [Tooltip("Additional safety gap kept between the clearance sphere and blocking geometry.")]
+    [Min(0f)] [SerializeField] private float headClearanceSkin = 0.02f;
+    [Tooltip("When enabled, the effective clearance radius is never smaller than the gameplay camera Near Clip Plane.")]
+    [SerializeField] private bool respectCameraNearClipPlane = true;
+
+    [Header("Head / Camera Rotation Safety")]
+    [Tooltip("Prevents yaw rotation from swinging the configured head/camera clearance sphere through blocking geometry. This works in Standing, Crouching, and Prone.")]
+    [SerializeField] private bool preventHeadCameraRotationPenetration = true;
+    [Tooltip("Maximum angular step in degrees used while sweeping the clearance sphere through a requested yaw rotation. Smaller values are more precise but perform more physics checks.")]
+    [Range(1f, 30f)] [SerializeField] private float headCameraRotationSweepStepDegrees = 5f;
+
+    [Header("Rotation Safety")]
+    [Tooltip("Prevents the crouch or prone body volume from rotating through blocking geometry.")]
+    [SerializeField] private bool preventStanceRotationPenetration = true;
+    [Tooltip("When a requested body or head/camera rotation is blocked, tries to move the player a short distance away from geometry before limiting the rotation. Head/camera blocks prioritize a small backward nudge first.")]
+    [SerializeField] private bool enableRotationAutoNudge = true;
+    [Tooltip("Maximum horizontal distance the automatic rotation solver may move the player to create enough turning clearance.")]
+    [Min(0f)] [SerializeField] private float rotationAutoNudgeMaxDistance = 0.18f;
+    [Tooltip("Distance increment used while searching for the smallest valid automatic nudge.")]
+    [Min(0.005f)] [SerializeField] private float rotationAutoNudgeStep = 0.02f;
+    [Tooltip("Number of binary-search refinement steps used to find the largest safe partial rotation when a full turn is still blocked.")]
+    [Range(1, 10)] [SerializeField] private int rotationBinarySearchIterations = 6;
+    [Tooltip("Side-angle used by the auto-nudge solver when the direct push-away direction is not enough.")]
+    [Range(0f, 90f)] [SerializeField] private float rotationNudgeProbeAngle = 35f;
+
     private CharacterController controller;
     private Vector3 planarVelocity;
     private float verticalVelocity;
@@ -116,6 +157,23 @@ public class PlayerMotor : MonoBehaviour
     private Vector3 lastProneCastEnd;
     private bool lastProneMoveBlocked;
     private RaycastHit lastProneMoveHit;
+
+    private Vector3 lastHeadClearanceCastStart;
+    private Vector3 lastHeadClearanceCastEnd;
+    private bool lastHeadClearanceBlocked;
+    private RaycastHit lastHeadClearanceHit;
+
+    private bool lastHeadRotationBlocked;
+    private Vector3 lastHeadRotationRequestedCenter;
+    private Vector3 lastHeadRotationAppliedCenter;
+    private Vector3 lastHeadRotationAwayDirection;
+
+    private bool lastRotationBlocked;
+    private bool lastRotationUsedNudge;
+    private Vector3 lastRotationOriginalPosition;
+    private Vector3 lastRotationSolvedPosition;
+    private Quaternion lastRotationRequestedRotation;
+    private Quaternion lastRotationAppliedRotation;
 
     /// <summary>
     /// Raised whenever the player successfully changes stance.
@@ -148,6 +206,146 @@ public class PlayerMotor : MonoBehaviour
     public float CrouchSpeed => crouchSpeed;
     /// <summary>Configured maximum prone movement speed.</summary>
     public float ProneSpeed => proneSpeed;
+
+    /// <summary>
+    /// Applies a yaw rotation request while protecting both the crouch/prone body volume and the
+    /// head/camera clearance sphere from rotating through world geometry. When a requested turn is blocked,
+    /// the solver first tries a short automatic nudge, prioritizing backward movement for head/camera blocks,
+    /// and then falls back to the largest safe partial rotation.
+    /// </summary>
+    /// <param name="requestedYawDelta">Requested yaw change in degrees for the current frame.</param>
+    /// <returns>The yaw change in degrees that was actually applied.</returns>
+    public float ApplySafeYawRotation(float requestedYawDelta)
+    {
+        if (Mathf.Abs(requestedYawDelta) <= 0.0001f)
+            return 0f;
+
+        Quaternion startRotation = transform.rotation;
+        Vector3 startPosition = transform.position;
+        Quaternion requestedRotation =
+            Quaternion.AngleAxis(requestedYawDelta, Vector3.up) * startRotation;
+
+        lastRotationOriginalPosition = startPosition;
+        lastRotationSolvedPosition = startPosition;
+        lastRotationRequestedRotation = requestedRotation;
+        lastRotationAppliedRotation = startRotation;
+        lastRotationBlocked = false;
+        lastRotationUsedNudge = false;
+
+        lastHeadRotationRequestedCenter =
+            GetHeadClearanceCenter(startPosition, requestedRotation);
+
+        lastHeadRotationAppliedCenter =
+            GetHeadClearanceCenter(startPosition, startRotation);
+
+        lastHeadRotationAwayDirection = Vector3.zero;
+        lastHeadRotationBlocked =
+            preventHeadCameraRotationPenetration &&
+            !IsHeadCameraRotationSweepClear(
+                startPosition,
+                startRotation,
+                requestedRotation,
+                out lastHeadRotationAwayDirection);
+
+        bool usesStanceRotationSafety =
+            preventStanceRotationPenetration &&
+            (stance == PlayerStance.Crouching || stance == PlayerStance.Prone);
+
+        bool usesHeadRotationSafety =
+            preventHeadCameraRotationPenetration;
+
+        if (!usesStanceRotationSafety && !usesHeadRotationSafety)
+        {
+            transform.rotation = requestedRotation;
+            lastRotationAppliedRotation = requestedRotation;
+            lastHeadRotationAppliedCenter =
+                GetHeadClearanceCenter(transform.position, requestedRotation);
+            return requestedYawDelta;
+        }
+
+        if (IsCombinedRotationClear(
+            startPosition,
+            startRotation,
+            requestedRotation))
+        {
+            transform.rotation = requestedRotation;
+            lastRotationAppliedRotation = requestedRotation;
+            lastHeadRotationAppliedCenter =
+                GetHeadClearanceCenter(transform.position, requestedRotation);
+            return requestedYawDelta;
+        }
+
+        lastRotationBlocked = true;
+
+        if (enableRotationAutoNudge &&
+            IsGrounded &&
+            rotationAutoNudgeMaxDistance > 0f &&
+            TryFindRotationNudge(
+                startPosition,
+                startRotation,
+                requestedRotation,
+                out Vector3 nudgedPosition))
+        {
+            Vector3 nudge = nudgedPosition - transform.position;
+
+            if (controller != null)
+                controller.Move(nudge);
+            else
+                transform.position = nudgedPosition;
+
+            lastRotationUsedNudge = nudge.sqrMagnitude > 0.000001f;
+            lastRotationSolvedPosition = transform.position;
+
+            if (IsCombinedRotationClear(
+                transform.position,
+                startRotation,
+                requestedRotation))
+            {
+                transform.rotation = requestedRotation;
+                lastRotationAppliedRotation = requestedRotation;
+                lastHeadRotationAppliedCenter =
+                    GetHeadClearanceCenter(transform.position, requestedRotation);
+                return requestedYawDelta;
+            }
+        }
+
+        // If the full turn is still blocked, find the largest safe fraction of the requested yaw.
+        Vector3 solvePosition = transform.position;
+        float safeFraction = 0f;
+        float blockedFraction = 1f;
+
+        for (int i = 0; i < rotationBinarySearchIterations; i++)
+        {
+            float testFraction = (safeFraction + blockedFraction) * 0.5f;
+            Quaternion testRotation =
+                Quaternion.AngleAxis(requestedYawDelta * testFraction, Vector3.up) *
+                startRotation;
+
+            if (IsCombinedRotationClear(
+                solvePosition,
+                startRotation,
+                testRotation))
+            {
+                safeFraction = testFraction;
+            }
+            else
+            {
+                blockedFraction = testFraction;
+            }
+        }
+
+        float appliedYaw = requestedYawDelta * safeFraction;
+        Quaternion safeRotation =
+            Quaternion.AngleAxis(appliedYaw, Vector3.up) * startRotation;
+
+        transform.rotation = safeRotation;
+        lastRotationSolvedPosition = transform.position;
+        lastRotationAppliedRotation = safeRotation;
+        lastHeadRotationAppliedCenter =
+            GetHeadClearanceCenter(transform.position, safeRotation);
+
+        return appliedYaw;
+    }
 
     /// <summary>
     /// Resolves references and initializes the CharacterController at standing height.
@@ -194,6 +392,10 @@ public class PlayerMotor : MonoBehaviour
 
         if (input == null)
             input = GetComponent<PlayerInputReader>();
+
+        if (playerCamera == null)
+            playerCamera = GetComponentInChildren<Camera>(true);
+
     }
 
     /// <summary>
@@ -335,10 +537,382 @@ public class PlayerMotor : MonoBehaviour
             lastProneMoveBlocked = false;
         }
 
+        // Final head/camera guard: do not let root movement carry the configured
+        // head/eye clearance sphere into a wall. This limits the PLAYER movement;
+        // it never pulls CameraRoot away from its normal follow target.
+        if (preventHeadCameraPenetration)
+            horizontalDisplacement = GetSafeHeadClearanceDisplacement(horizontalDisplacement);
+        else
+            lastHeadClearanceBlocked = false;
+
         Vector3 motion = horizontalDisplacement;
         motion.y = verticalVelocity * Time.deltaTime;
 
         controller.Move(motion);
+    }
+
+    /// <summary>
+    /// Sweeps the configured head/camera clearance sphere through the requested horizontal root displacement.
+    /// If geometry would be reached, the requested player displacement is shortened before CharacterController.Move.
+    /// The camera transform is never repositioned by this method.
+    /// </summary>
+    private Vector3 GetSafeHeadClearanceDisplacement(Vector3 desiredDisplacement)
+    {
+        desiredDisplacement.y = 0f;
+
+        float distance = desiredDisplacement.magnitude;
+
+        if (distance <= 0.00001f)
+        {
+            lastHeadClearanceBlocked = false;
+            return desiredDisplacement;
+        }
+
+        Vector3 direction = desiredDisplacement / distance;
+        Vector3 origin = GetHeadClearanceCenter();
+        float effectiveRadius = GetEffectiveHeadClearanceRadius();
+
+        lastHeadClearanceCastStart = origin;
+        lastHeadClearanceCastEnd = origin + desiredDisplacement;
+        lastHeadClearanceBlocked = false;
+
+        RaycastHit[] hits = Physics.SphereCastAll(
+            origin,
+            effectiveRadius,
+            direction,
+            distance + headClearanceSkin,
+            headClearanceBlockMask,
+            QueryTriggerInteraction.Ignore);
+
+        bool foundExternalHit = false;
+        RaycastHit nearestHit = default;
+        float nearestDistance = float.PositiveInfinity;
+
+        foreach (RaycastHit hit in hits)
+        {
+            if (hit.collider == null || IsOwnCollider(hit.collider))
+                continue;
+
+            if (hit.distance < nearestDistance)
+            {
+                nearestDistance = hit.distance;
+                nearestHit = hit;
+                foundExternalHit = true;
+            }
+        }
+
+        if (!foundExternalHit)
+            return desiredDisplacement;
+
+        lastHeadClearanceBlocked = true;
+        lastHeadClearanceHit = nearestHit;
+
+        float allowedDistance = Mathf.Max(0f, nearestHit.distance - headClearanceSkin);
+        allowedDistance = Mathf.Min(allowedDistance, distance);
+
+        lastHeadClearanceCastEnd = origin + direction * allowedDistance;
+        return direction * allowedDistance;
+    }
+
+    /// <summary>
+    /// Returns the transform used as the base position of the head/camera clearance sphere.
+    /// </summary>
+    private Transform GetHeadClearanceProbe()
+    {
+        if (headClearanceProbe != null)
+            return headClearanceProbe;
+
+        if (playerCamera != null)
+            return playerCamera.transform;
+
+        Camera fallbackCamera = GetComponentInChildren<Camera>(true);
+        return fallbackCamera != null
+            ? fallbackCamera.transform
+            : null;
+    }
+
+    /// <summary>
+    /// Returns the base world-space position used before applying the configurable clearance offset.
+    /// Falls back to PlayerRoot only when no probe or gameplay camera is available.
+    /// </summary>
+    private Vector3 GetHeadClearanceBasePosition()
+    {
+        Transform probe = GetHeadClearanceProbe();
+        return probe != null ? probe.position : transform.position;
+    }
+
+    /// <summary>
+    /// Returns the final world-space center of the head/camera clearance sphere after applying
+    /// the configurable local-space or world-space offset.
+    /// </summary>
+    private Vector3 GetHeadClearanceCenter()
+    {
+        return GetHeadClearanceCenter(transform.position, transform.rotation);
+    }
+
+    /// <summary>
+    /// Predicts the head/camera clearance sphere center for an arbitrary PlayerRoot position and rotation.
+    /// This allows rotation safety to test where the sphere would move before the yaw is actually applied.
+    /// </summary>
+    private Vector3 GetHeadClearanceCenter(
+        Vector3 rootPosition,
+        Quaternion rootRotation)
+    {
+        Vector3 currentBasePosition = GetHeadClearanceBasePosition();
+        Vector3 localBasePosition = transform.InverseTransformPoint(currentBasePosition);
+        Vector3 rootScale = transform.lossyScale;
+
+        Vector3 scaledLocalBase =
+            Vector3.Scale(localBasePosition, rootScale);
+
+        Vector3 predictedBasePosition =
+            rootPosition +
+            rootRotation * scaledLocalBase;
+
+        Vector3 offset = useLocalHeadClearanceOffset
+            ? rootRotation * Vector3.Scale(headClearanceOffset, rootScale)
+            : headClearanceOffset;
+
+        return predictedBasePosition + offset;
+    }
+
+    /// <summary>
+    /// Returns the final radius used by the movement clearance query, including the optional camera Near Clip Plane.
+    /// </summary>
+    private float GetEffectiveHeadClearanceRadius()
+    {
+        float radius = Mathf.Max(0.01f, headClearanceRadius);
+
+        if (respectCameraNearClipPlane && playerCamera != null)
+            radius = Mathf.Max(radius, playerCamera.nearClipPlane);
+
+        return radius;
+    }
+
+    /// <summary>
+    /// Checks the entire swept arc of the head/camera clearance sphere between two yaw rotations.
+    /// The arc is split into short angular steps so fast mouse movement cannot skip through thin geometry.
+    /// </summary>
+    private bool IsHeadCameraRotationSweepClear(
+        Vector3 rootPosition,
+        Quaternion startRotation,
+        Quaternion desiredRotation,
+        out Vector3 awayDirection)
+    {
+        awayDirection = Vector3.zero;
+
+        if (!preventHeadCameraRotationPenetration)
+            return true;
+
+        float totalAngle =
+            Quaternion.Angle(startRotation, desiredRotation);
+
+        if (totalAngle <= 0.0001f)
+            return true;
+
+        float stepDegrees =
+            Mathf.Max(1f, headCameraRotationSweepStepDegrees);
+
+        int steps =
+            Mathf.Max(1, Mathf.CeilToInt(totalAngle / stepDegrees));
+
+        float sphereRadius =
+            GetEffectiveHeadClearanceRadius() +
+            headClearanceSkin;
+
+        Vector3 previousCenter =
+            GetHeadClearanceCenter(rootPosition, startRotation);
+
+        for (int i = 1; i <= steps; i++)
+        {
+            float t = i / (float)steps;
+            Quaternion testRotation =
+                Quaternion.Slerp(startRotation, desiredRotation, t);
+
+            Vector3 nextCenter =
+                GetHeadClearanceCenter(rootPosition, testRotation);
+
+            Vector3 segment =
+                nextCenter - previousCenter;
+
+            float segmentDistance =
+                segment.magnitude;
+
+            if (segmentDistance > 0.00001f)
+            {
+                Vector3 segmentDirection =
+                    segment / segmentDistance;
+
+                RaycastHit[] hits =
+                    Physics.SphereCastAll(
+                        previousCenter,
+                        sphereRadius,
+                        segmentDirection,
+                        segmentDistance,
+                        headClearanceBlockMask,
+                        QueryTriggerInteraction.Ignore);
+
+                float nearestDistance =
+                    float.PositiveInfinity;
+
+                RaycastHit nearestHit =
+                    default;
+
+                bool foundHit =
+                    false;
+
+                foreach (RaycastHit hit in hits)
+                {
+                    if (hit.collider == null ||
+                        IsOwnCollider(hit.collider))
+                    {
+                        continue;
+                    }
+
+                    // Allow a sphere that is touching a wall to rotate away from that wall.
+                    if (hit.distance <= headClearanceSkin &&
+                        Vector3.Dot(segmentDirection, hit.normal) > 0.05f)
+                    {
+                        continue;
+                    }
+
+                    if (hit.distance < nearestDistance)
+                    {
+                        nearestDistance = hit.distance;
+                        nearestHit = hit;
+                        foundHit = true;
+                    }
+                }
+
+                if (foundHit)
+                {
+                    awayDirection =
+                        nearestHit.normal;
+
+                    awayDirection.y = 0f;
+                    return false;
+                }
+            }
+
+            Collider[] overlaps =
+                Physics.OverlapSphere(
+                    nextCenter,
+                    sphereRadius,
+                    headClearanceBlockMask,
+                    QueryTriggerInteraction.Ignore);
+
+            foreach (Collider overlap in overlaps)
+            {
+                if (overlap == null ||
+                    IsOwnCollider(overlap))
+                {
+                    continue;
+                }
+
+                // This overlap is only a fallback for cases where the arc SphereCast did not
+                // provide a usable hit normal. Use collider bounds instead of Collider.ClosestPoint
+                // so this remains valid for non-convex MeshColliders used by level geometry.
+                Vector3 away =
+                    GetSafeHorizontalAwayDirection(
+                        overlap,
+                        nextCenter);
+
+                awayDirection = away;
+                return false;
+            }
+
+            previousCenter =
+                nextCenter;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Checks whether moving the PlayerRoot by a short displacement keeps the head/camera clearance sphere
+    /// clear of geometry. This is used to validate automatic rotation nudges.
+    /// </summary>
+    private bool IsHeadClearanceTranslationClear(
+        Vector3 rootPosition,
+        Quaternion rootRotation,
+        Vector3 displacement)
+    {
+        float distance =
+            displacement.magnitude;
+
+        if (distance <= 0.00001f)
+            return true;
+
+        Vector3 startCenter =
+            GetHeadClearanceCenter(rootPosition, rootRotation);
+
+        Vector3 targetCenter =
+            GetHeadClearanceCenter(
+                rootPosition + displacement,
+                rootRotation);
+
+        Vector3 centerDisplacement =
+            targetCenter - startCenter;
+
+        float centerDistance =
+            centerDisplacement.magnitude;
+
+        if (centerDistance <= 0.00001f)
+            return true;
+
+        Vector3 direction =
+            centerDisplacement / centerDistance;
+
+        float sphereRadius =
+            GetEffectiveHeadClearanceRadius() +
+            headClearanceSkin;
+
+        RaycastHit[] hits =
+            Physics.SphereCastAll(
+                startCenter,
+                sphereRadius,
+                direction,
+                centerDistance,
+                headClearanceBlockMask,
+                QueryTriggerInteraction.Ignore);
+
+        foreach (RaycastHit hit in hits)
+        {
+            if (hit.collider == null ||
+                IsOwnCollider(hit.collider))
+            {
+                continue;
+            }
+
+            // Allow automatic nudging away from a surface the sphere is already touching.
+            if (hit.distance <= headClearanceSkin &&
+                Vector3.Dot(direction, hit.normal) > 0.05f)
+            {
+                continue;
+            }
+
+            return false;
+        }
+
+        Collider[] targetOverlaps =
+            Physics.OverlapSphere(
+                targetCenter,
+                sphereRadius,
+                headClearanceBlockMask,
+                QueryTriggerInteraction.Ignore);
+
+        foreach (Collider overlap in targetOverlaps)
+        {
+            if (overlap == null ||
+                IsOwnCollider(overlap))
+            {
+                continue;
+            }
+
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -422,14 +996,25 @@ public class PlayerMotor : MonoBehaviour
     /// </summary>
     private Vector3 GetCrouchBoxCenter(Vector3 rootPosition)
     {
+        return GetCrouchBoxCenter(rootPosition, transform.rotation);
+    }
+
+    /// <summary>
+    /// Calculates the crouch box center for an arbitrary root rotation.
+    /// This is used by the rotation-clearance solver before the rotation is actually applied.
+    /// </summary>
+    private Vector3 GetCrouchBoxCenter(Vector3 rootPosition, Quaternion rootRotation)
+    {
         float safeHeight = Mathf.Max(0.05f, crouchCheckHeight);
 
         // Raise the bottom of the check box by the skin value so the ground itself is not treated as an obstacle.
         float centerHeight = stanceCheckSkin + safeHeight * 0.5f;
+        Vector3 up = rootRotation * Vector3.up;
+        Vector3 forward = rootRotation * Vector3.forward;
 
         return rootPosition +
-               transform.up * centerHeight +
-               transform.forward * crouchCheckForwardOffset;
+               up * centerHeight +
+               forward * crouchCheckForwardOffset;
     }
 
     /// <summary>
@@ -646,13 +1231,53 @@ public class PlayerMotor : MonoBehaviour
     }
 
     /// <summary>
+    /// Returns a horizontal direction away from a collider without calling Collider.ClosestPoint.
+    /// Bounds.ClosestPoint is safe for Box, Sphere, Capsule, convex and non-convex MeshColliders.
+    /// This is used only as a fallback when a physics cast did not already provide a surface normal.
+    /// </summary>
+    private static Vector3 GetSafeHorizontalAwayDirection(
+        Collider collider,
+        Vector3 referencePoint)
+    {
+        if (collider == null)
+            return Vector3.zero;
+
+        Bounds bounds = collider.bounds;
+        Vector3 closestPoint = bounds.ClosestPoint(referencePoint);
+        Vector3 away = referencePoint - closestPoint;
+        away.y = 0f;
+
+        // When the point is inside the AABB, Bounds.ClosestPoint returns the same point.
+        // Fall back to the bounds center so the nudge solver still gets a useful direction.
+        if (away.sqrMagnitude <= 0.000001f)
+        {
+            away = referencePoint - bounds.center;
+            away.y = 0f;
+        }
+
+        return away;
+    }
+
+    /// <summary>
     /// Calculates the world-space center of the prone clearance box for a supplied root position.
     /// </summary>
     private Vector3 GetProneBoxCenter(Vector3 rootPosition)
     {
+        return GetProneBoxCenter(rootPosition, transform.rotation);
+    }
+
+    /// <summary>
+    /// Calculates the prone box center for an arbitrary root rotation.
+    /// This is used by the rotation-clearance solver before the rotation is actually applied.
+    /// </summary>
+    private Vector3 GetProneBoxCenter(Vector3 rootPosition, Quaternion rootRotation)
+    {
+        Vector3 up = rootRotation * Vector3.up;
+        Vector3 forward = rootRotation * Vector3.forward;
+
         return rootPosition +
-               transform.up * proneCheckHeight +
-               transform.forward * proneCheckForwardOffset;
+               up * proneCheckHeight +
+               forward * proneCheckForwardOffset;
     }
 
     /// <summary>
@@ -672,6 +1297,468 @@ public class PlayerMotor : MonoBehaviour
     private Quaternion GetProneBoxRotation()
     {
         return transform.rotation;
+    }
+
+    // -----------------------------------------------------------------
+    // Crouch / prone rotation safety.
+    // Tests the same body boxes used by stance entry and movement blocking,
+    // so look rotation cannot rotate the visible body through nearby geometry.
+    // -----------------------------------------------------------------
+
+    /// <summary>
+    /// Returns true when the active crouch/prone box is clear at the supplied root position and rotation.
+    /// </summary>
+    private bool IsCurrentStanceVolumeClear(Vector3 rootPosition, Quaternion rootRotation)
+    {
+        if (stance == PlayerStance.Crouching)
+        {
+            Collider[] overlaps = Physics.OverlapBox(
+                GetCrouchBoxCenter(rootPosition, rootRotation),
+                GetCrouchHalfExtents(),
+                rootRotation,
+                stanceBlockMask,
+                QueryTriggerInteraction.Ignore);
+
+            return !ContainsExternalObstacle(overlaps);
+        }
+
+        if (stance == PlayerStance.Prone)
+        {
+            Collider[] overlaps = Physics.OverlapBox(
+                GetProneBoxCenter(rootPosition, rootRotation),
+                GetProneHalfExtents(),
+                rootRotation,
+                stanceBlockMask,
+                QueryTriggerInteraction.Ignore);
+
+            return !ContainsExternalObstacle(overlaps);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Returns true when every enabled rotation-safety layer accepts the requested yaw.
+    /// Crouch/prone body clearance and head/camera clearance are evaluated independently.
+    /// </summary>
+    private bool IsCombinedRotationClear(
+        Vector3 rootPosition,
+        Quaternion startRotation,
+        Quaternion desiredRotation)
+    {
+        bool usesStanceRotationSafety =
+            preventStanceRotationPenetration &&
+            (stance == PlayerStance.Crouching ||
+             stance == PlayerStance.Prone);
+
+        if (usesStanceRotationSafety &&
+            !IsCurrentStanceVolumeClear(
+                rootPosition,
+                desiredRotation))
+        {
+            return false;
+        }
+
+        if (preventHeadCameraRotationPenetration &&
+            !IsHeadCameraRotationSweepClear(
+                rootPosition,
+                startRotation,
+                desiredRotation,
+                out _))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Attempts to find the smallest nearby horizontal position that allows the full requested rotation.
+    /// When the head/camera sweep is blocked, backward directions are tested first so a side-on wall turn
+    /// naturally pushes the player away instead of allowing the camera sphere to rotate through the wall.
+    /// </summary>
+    private bool TryFindRotationNudge(
+        Vector3 rootPosition,
+        Quaternion currentRotation,
+        Quaternion desiredRotation,
+        out Vector3 solvedPosition)
+    {
+        solvedPosition = rootPosition;
+
+        bool usesStanceRotationSafety =
+            preventStanceRotationPenetration &&
+            (stance == PlayerStance.Crouching ||
+             stance == PlayerStance.Prone);
+
+        Vector3 awayDirection =
+            Vector3.zero;
+
+        if (usesStanceRotationSafety)
+        {
+            Collider[] blockers =
+                GetCurrentStanceOverlaps(
+                    rootPosition,
+                    desiredRotation);
+
+            Vector3 desiredCenter =
+                GetCurrentStanceBoxCenter(
+                    rootPosition,
+                    desiredRotation);
+
+            foreach (Collider blocker in blockers)
+            {
+                if (blocker == null ||
+                    IsOwnCollider(blocker))
+                {
+                    continue;
+                }
+
+                // Do not use Collider.ClosestPoint here because non-convex MeshColliders
+                // generate Unity warnings. Bounds-based fallback works with every collider type.
+                Vector3 away =
+                    GetSafeHorizontalAwayDirection(
+                        blocker,
+                        desiredCenter);
+
+                if (away.sqrMagnitude > 0.000001f)
+                    awayDirection += away.normalized;
+            }
+        }
+
+        Vector3 headAwayDirection = Vector3.zero;
+
+        bool headRotationBlocked =
+            preventHeadCameraRotationPenetration &&
+            !IsHeadCameraRotationSweepClear(
+                rootPosition,
+                currentRotation,
+                desiredRotation,
+                out headAwayDirection);
+
+        if (headRotationBlocked &&
+            headAwayDirection.sqrMagnitude > 0.000001f)
+        {
+            headAwayDirection.y = 0f;
+            awayDirection += headAwayDirection.normalized;
+        }
+
+        Vector3 desiredForward =
+            desiredRotation * Vector3.forward;
+
+        desiredForward.y = 0f;
+
+        if (desiredForward.sqrMagnitude > 0.000001f)
+            desiredForward.Normalize();
+
+        Vector3 currentBack =
+            -(currentRotation * Vector3.forward);
+
+        currentBack.y = 0f;
+
+        if (currentBack.sqrMagnitude > 0.000001f)
+            currentBack.Normalize();
+
+        Vector3 desiredBack =
+            -desiredForward;
+
+        Vector3 desiredRight =
+            desiredRotation * Vector3.right;
+
+        desiredRight.y = 0f;
+
+        if (desiredRight.sqrMagnitude > 0.000001f)
+            desiredRight.Normalize();
+
+        if (awayDirection.sqrMagnitude <= 0.000001f)
+            awayDirection = currentBack;
+
+        awayDirection.y = 0f;
+
+        if (awayDirection.sqrMagnitude > 0.000001f)
+            awayDirection.Normalize();
+
+        float step =
+            Mathf.Max(0.005f, rotationAutoNudgeStep);
+
+        int stepCount =
+            Mathf.Max(
+                1,
+                Mathf.CeilToInt(
+                    rotationAutoNudgeMaxDistance /
+                    step));
+
+        for (int i = 1; i <= stepCount; i++)
+        {
+            float distance =
+                Mathf.Min(
+                    rotationAutoNudgeMaxDistance,
+                    i * step);
+
+            // Camera/head rotation blocks feel most natural when the player is first
+            // nudged backward, matching the direction a person would instinctively create clearance.
+            if (headRotationBlocked)
+            {
+                if (TryRotationNudgeCandidate(
+                    rootPosition,
+                    currentRotation,
+                    desiredRotation,
+                    currentBack,
+                    distance,
+                    out solvedPosition))
+                {
+                    return true;
+                }
+
+                if (TryRotationNudgeCandidate(
+                    rootPosition,
+                    currentRotation,
+                    desiredRotation,
+                    desiredBack,
+                    distance,
+                    out solvedPosition))
+                {
+                    return true;
+                }
+            }
+
+            if (TryRotationNudgeCandidate(
+                rootPosition,
+                currentRotation,
+                desiredRotation,
+                awayDirection,
+                distance,
+                out solvedPosition))
+            {
+                return true;
+            }
+
+            if (awayDirection.sqrMagnitude > 0.000001f)
+            {
+                Vector3 leftProbe =
+                    Quaternion.AngleAxis(
+                        -rotationNudgeProbeAngle,
+                        Vector3.up) *
+                    awayDirection;
+
+                Vector3 rightProbe =
+                    Quaternion.AngleAxis(
+                        rotationNudgeProbeAngle,
+                        Vector3.up) *
+                    awayDirection;
+
+                if (TryRotationNudgeCandidate(
+                    rootPosition,
+                    currentRotation,
+                    desiredRotation,
+                    leftProbe,
+                    distance,
+                    out solvedPosition))
+                {
+                    return true;
+                }
+
+                if (TryRotationNudgeCandidate(
+                    rootPosition,
+                    currentRotation,
+                    desiredRotation,
+                    rightProbe,
+                    distance,
+                    out solvedPosition))
+                {
+                    return true;
+                }
+            }
+
+            if (!headRotationBlocked)
+            {
+                if (TryRotationNudgeCandidate(
+                    rootPosition,
+                    currentRotation,
+                    desiredRotation,
+                    currentBack,
+                    distance,
+                    out solvedPosition))
+                {
+                    return true;
+                }
+
+                if (TryRotationNudgeCandidate(
+                    rootPosition,
+                    currentRotation,
+                    desiredRotation,
+                    desiredBack,
+                    distance,
+                    out solvedPosition))
+                {
+                    return true;
+                }
+            }
+
+            if (TryRotationNudgeCandidate(
+                rootPosition,
+                currentRotation,
+                desiredRotation,
+                desiredRight,
+                distance,
+                out solvedPosition))
+            {
+                return true;
+            }
+
+            if (TryRotationNudgeCandidate(
+                rootPosition,
+                currentRotation,
+                desiredRotation,
+                -desiredRight,
+                distance,
+                out solvedPosition))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Tests one auto-nudge candidate. The translation path must be safe for every active protection layer,
+    /// and the final position must allow the complete requested rotation.
+    /// </summary>
+    private bool TryRotationNudgeCandidate(
+        Vector3 rootPosition,
+        Quaternion currentRotation,
+        Quaternion desiredRotation,
+        Vector3 direction,
+        float distance,
+        out Vector3 solvedPosition)
+    {
+        solvedPosition = rootPosition;
+        direction.y = 0f;
+
+        if (direction.sqrMagnitude <= 0.000001f ||
+            distance <= 0f)
+        {
+            return false;
+        }
+
+        direction.Normalize();
+
+        Vector3 displacement =
+            direction * distance;
+
+        Vector3 candidatePosition =
+            rootPosition + displacement;
+
+        bool usesStanceRotationSafety =
+            preventStanceRotationPenetration &&
+            (stance == PlayerStance.Crouching ||
+             stance == PlayerStance.Prone);
+
+        if (usesStanceRotationSafety &&
+            !IsCurrentStanceSweepClear(
+                rootPosition,
+                currentRotation,
+                displacement))
+        {
+            return false;
+        }
+
+        if (preventHeadCameraRotationPenetration &&
+            !IsHeadClearanceTranslationClear(
+                rootPosition,
+                currentRotation,
+                displacement))
+        {
+            return false;
+        }
+
+        if (!IsCombinedRotationClear(
+            candidatePosition,
+            currentRotation,
+            desiredRotation))
+        {
+            return false;
+        }
+
+        solvedPosition = candidatePosition;
+        return true;
+    }
+
+    /// <summary>
+    /// Sweeps the active crouch/prone body box through a short translation to make sure an automatic
+    /// nudge cannot tunnel through thin geometry on its way to the candidate position.
+    /// </summary>
+    private bool IsCurrentStanceSweepClear(
+        Vector3 rootPosition,
+        Quaternion rootRotation,
+        Vector3 displacement)
+    {
+        float distance = displacement.magnitude;
+        if (distance <= 0.00001f)
+            return true;
+
+        Vector3 direction = displacement / distance;
+        Vector3 center = GetCurrentStanceBoxCenter(rootPosition, rootRotation);
+        Vector3 halfExtents = GetCurrentStanceHalfExtents();
+
+        RaycastHit[] hits = Physics.BoxCastAll(
+            center,
+            halfExtents,
+            direction,
+            rootRotation,
+            distance,
+            stanceBlockMask,
+            QueryTriggerInteraction.Ignore);
+
+        foreach (RaycastHit hit in hits)
+        {
+            if (hit.collider == null || IsOwnCollider(hit.collider))
+                continue;
+
+            // Ignore a zero-distance contact when the candidate movement is clearly moving away from that surface.
+            if (hit.distance <= stanceCheckSkin &&
+                Vector3.Dot(direction, hit.normal) > 0.05f)
+            {
+                continue;
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Returns all colliders overlapping the active stance box at an arbitrary root position and rotation.
+    /// </summary>
+    private Collider[] GetCurrentStanceOverlaps(Vector3 rootPosition, Quaternion rootRotation)
+    {
+        return Physics.OverlapBox(
+            GetCurrentStanceBoxCenter(rootPosition, rootRotation),
+            GetCurrentStanceHalfExtents(),
+            rootRotation,
+            stanceBlockMask,
+            QueryTriggerInteraction.Ignore);
+    }
+
+    /// <summary>
+    /// Returns the active crouch/prone body-box center at an arbitrary root transform.
+    /// </summary>
+    private Vector3 GetCurrentStanceBoxCenter(Vector3 rootPosition, Quaternion rootRotation)
+    {
+        return stance == PlayerStance.Prone
+            ? GetProneBoxCenter(rootPosition, rootRotation)
+            : GetCrouchBoxCenter(rootPosition, rootRotation);
+    }
+
+    /// <summary>
+    /// Returns the active crouch/prone body-box half extents.
+    /// </summary>
+    private Vector3 GetCurrentStanceHalfExtents()
+    {
+        return stance == PlayerStance.Prone
+            ? GetProneHalfExtents()
+            : GetCrouchHalfExtents();
     }
 
     /// <summary>
@@ -857,6 +1944,131 @@ public class PlayerMotor : MonoBehaviour
                 Gizmos.DrawLine(
                     lastProneMoveHit.point,
                     lastProneMoveHit.point + lastProneMoveHit.normal * 0.25f);
+            }
+        }
+
+        // Head / camera clearance volume. Drawn in Edit Mode as well so it can be tuned visually.
+        if (preventHeadCameraPenetration)
+        {
+            float effectiveRadius = GetEffectiveHeadClearanceRadius();
+            Vector3 clearanceBasePosition = GetHeadClearanceBasePosition();
+            Vector3 clearanceCenter = GetHeadClearanceCenter();
+
+            // Orange marker = raw probe/camera position before the configurable offset.
+            Gizmos.color = new Color(1f, 0.55f, 0f, 1f);
+            Gizmos.DrawWireSphere(clearanceBasePosition, 0.025f);
+            Gizmos.DrawLine(clearanceBasePosition, clearanceCenter);
+
+            // Cyan sphere = the actual physics clearance volume used by movement blocking.
+            Gizmos.color = new Color(0.2f, 0.8f, 1f, 1f);
+            Gizmos.DrawWireSphere(clearanceCenter, effectiveRadius);
+
+            if (Application.isPlaying)
+            {
+                Color clearanceColor = lastHeadClearanceBlocked
+                    ? Color.red
+                    : new Color(0.2f, 0.8f, 1f, 1f);
+
+                Gizmos.color = clearanceColor;
+                Gizmos.DrawWireSphere(lastHeadClearanceCastStart, effectiveRadius);
+                Gizmos.DrawLine(lastHeadClearanceCastStart, lastHeadClearanceCastEnd);
+                Gizmos.DrawWireSphere(lastHeadClearanceCastEnd, effectiveRadius);
+
+                if (lastHeadClearanceBlocked && lastHeadClearanceHit.collider != null)
+                {
+                    Gizmos.color = Color.red;
+                    Gizmos.DrawWireSphere(lastHeadClearanceHit.point, 0.04f);
+                    Gizmos.DrawLine(
+                        lastHeadClearanceHit.point,
+                        lastHeadClearanceHit.point + lastHeadClearanceHit.normal * 0.25f);
+                }
+            }
+        }
+
+        // Rotation-safety debug while playing.
+        if (Application.isPlaying)
+        {
+            if (preventStanceRotationPenetration &&
+                (stance == PlayerStance.Crouching ||
+                 stance == PlayerStance.Prone))
+            {
+                Vector3 stanceSize = stance == PlayerStance.Prone
+                    ? proneSize
+                    : crouchSize;
+
+                Vector3 requestedCenter =
+                    GetCurrentStanceBoxCenter(
+                        lastRotationOriginalPosition,
+                        lastRotationRequestedRotation);
+
+                Vector3 appliedCenter =
+                    GetCurrentStanceBoxCenter(
+                        lastRotationSolvedPosition,
+                        lastRotationAppliedRotation);
+
+                if (lastRotationBlocked)
+                {
+                    DrawWireBox(
+                        requestedCenter,
+                        stanceSize,
+                        lastRotationRequestedRotation,
+                        Color.red);
+                }
+
+                Color appliedColor = lastRotationUsedNudge
+                    ? Color.green
+                    : new Color(1f, 0.55f, 0f, 1f);
+
+                DrawWireBox(
+                    appliedCenter,
+                    stanceSize,
+                    lastRotationAppliedRotation,
+                    lastRotationBlocked
+                        ? appliedColor
+                        : Color.white);
+            }
+
+            if (preventHeadCameraRotationPenetration)
+            {
+                float effectiveRadius =
+                    GetEffectiveHeadClearanceRadius();
+
+                if (lastHeadRotationBlocked)
+                {
+                    Gizmos.color = Color.red;
+                    Gizmos.DrawWireSphere(
+                        lastHeadRotationRequestedCenter,
+                        effectiveRadius);
+
+                    if (lastHeadRotationAwayDirection.sqrMagnitude > 0.000001f)
+                    {
+                        Gizmos.DrawLine(
+                            lastHeadRotationRequestedCenter,
+                            lastHeadRotationRequestedCenter +
+                            lastHeadRotationAwayDirection.normalized *
+                            0.25f);
+                    }
+                }
+
+                Gizmos.color = lastRotationUsedNudge
+                    ? Color.green
+                    : new Color(1f, 0.55f, 0f, 1f);
+
+                Gizmos.DrawWireSphere(
+                    lastHeadRotationAppliedCenter,
+                    effectiveRadius);
+            }
+
+            if (lastRotationUsedNudge)
+            {
+                Gizmos.color = Color.green;
+                Gizmos.DrawLine(
+                    lastRotationOriginalPosition,
+                    lastRotationSolvedPosition);
+
+                Gizmos.DrawWireSphere(
+                    lastRotationSolvedPosition,
+                    0.035f);
             }
         }
     }

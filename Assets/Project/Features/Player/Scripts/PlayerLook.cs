@@ -2,7 +2,8 @@ using UnityEngine;
 
 /// <summary>
 /// Handles player yaw and camera pitch using stance-specific look sensitivity and pitch limits.
-/// Yaw rotates PlayerRoot while pitch rotates CameraRoot.
+/// Yaw requests are routed through PlayerMotor so crouch/prone turns can be collision-safe,
+/// while pitch continues to rotate CameraRoot directly.
 /// </summary>
 [DisallowMultipleComponent]
 
@@ -151,8 +152,8 @@ public class PlayerLook : MonoBehaviour
     }
 
     /// <summary>
-    /// Reads look input, applies the active stance sensitivity, rotates PlayerRoot yaw,
-    /// and clamps CameraRoot pitch to the active stance limits.
+    /// Reads look input, applies the active stance sensitivity, sends yaw through PlayerMotor's
+    /// collision-safe rotation solver, and clamps CameraRoot pitch to the active stance limits.
     /// </summary>
     private void Update()
     {
@@ -186,10 +187,18 @@ public class PlayerLook : MonoBehaviour
         // Yaw - PlayerRoot
         // =====================================================
 
-        transform.Rotate(
-            Vector3.up *
-            mouseX
-        );
+        if (motor != null)
+        {
+            motor.ApplySafeYawRotation(mouseX);
+        }
+        else
+        {
+            // Fallback keeps the original behavior if PlayerMotor is temporarily unavailable.
+            transform.Rotate(
+                Vector3.up *
+                mouseX
+            );
+        }
 
 
         // =====================================================
