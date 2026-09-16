@@ -48985,7 +48985,7 @@ MonoBehaviour:
     m_Bits: 4294967295
   stanceBlockMask:
     serializedVersion: 2
-    m_Bits: 321
+    m_Bits: 473
   stanceCheckSkin: 0.03
   crouchCheckRadius: 0.44
   crouchCheckHeight: 2
@@ -48993,7 +48993,7 @@ MonoBehaviour:
   crouchCheckForwardOffset: 0.25
   proneCheckRadius: 0.44
   proneCheckLength: 3
-  proneCheckHeight: 0.15
+  proneCheckHeight: 0.1
   proneCheckBoxHeight: 0.23
   proneCheckForwardOffset: 0
   preventCrouchPenetration: 1
@@ -49011,6 +49011,10 @@ MonoBehaviour:
   headClearanceRadius: 0.3
   headClearanceSkin: 0.03
   respectCameraNearClipPlane: 1
+  allowHeadClearanceOverlapRecovery: 1
+  enableHeadCameraSafetyWhileProne: 0
+  preventHeadCameraRotationPenetration: 1
+  headCameraRotationSweepStepDegrees: 5
   preventStanceRotationPenetration: 1
   enableRotationAutoNudge: 1
   rotationAutoNudgeMaxDistance: 0.18
@@ -69077,6 +69081,10 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: 715a84de30295b349870fa178ecec81f, type: 3}
+      propertyPath: m_Icon
+      value: 
+      objectReference: {fileID: 3936346786652291628, guid: 0000000000000000d000000000000000, type: 0}
     - target: {fileID: 919132149155446097, guid: 715a84de30295b349870fa178ecec81f, type: 3}
       propertyPath: m_Name
       value: Flash Light

@@ -119,6 +119,10 @@ public class PlayerMotor : MonoBehaviour
     [Min(0f)] [SerializeField] private float headClearanceSkin = 0.02f;
     [Tooltip("When enabled, the effective clearance radius is never smaller than the gameplay camera Near Clip Plane.")]
     [SerializeField] private bool respectCameraNearClipPlane = true;
+    [Tooltip("Allows the player to move out of geometry if the head/camera clearance sphere begins a frame already overlapping a blocker. This prevents zero-distance SphereCast hits from freezing movement.")]
+    [SerializeField] private bool allowHeadClearanceOverlapRecovery = true;
+    [Tooltip("Enables head/camera movement and rotation safety while prone. Disable this when the prone probe naturally sits close to the ground and would otherwise block crawling.")]
+    [SerializeField] private bool enableHeadCameraSafetyWhileProne = false;
 
     [Header("Head / Camera Rotation Safety")]
     [Tooltip("Prevents yaw rotation from swinging the configured head/camera clearance sphere through blocking geometry. This works in Standing, Crouching, and Prone.")]
@@ -161,6 +165,7 @@ public class PlayerMotor : MonoBehaviour
     private Vector3 lastHeadClearanceCastStart;
     private Vector3 lastHeadClearanceCastEnd;
     private bool lastHeadClearanceBlocked;
+    private bool lastHeadClearanceRecovering;
     private RaycastHit lastHeadClearanceHit;
 
     private bool lastHeadRotationBlocked;
@@ -240,7 +245,7 @@ public class PlayerMotor : MonoBehaviour
 
         lastHeadRotationAwayDirection = Vector3.zero;
         lastHeadRotationBlocked =
-            preventHeadCameraRotationPenetration &&
+            ShouldUseHeadCameraRotationSafety() &&
             !IsHeadCameraRotationSweepClear(
                 startPosition,
                 startRotation,
@@ -252,7 +257,7 @@ public class PlayerMotor : MonoBehaviour
             (stance == PlayerStance.Crouching || stance == PlayerStance.Prone);
 
         bool usesHeadRotationSafety =
-            preventHeadCameraRotationPenetration;
+            ShouldUseHeadCameraRotationSafety();
 
         if (!usesStanceRotationSafety && !usesHeadRotationSafety)
         {
@@ -540,15 +545,40 @@ public class PlayerMotor : MonoBehaviour
         // Final head/camera guard: do not let root movement carry the configured
         // head/eye clearance sphere into a wall. This limits the PLAYER movement;
         // it never pulls CameraRoot away from its normal follow target.
-        if (preventHeadCameraPenetration)
+        if (ShouldUseHeadCameraMovementSafety())
+        {
             horizontalDisplacement = GetSafeHeadClearanceDisplacement(horizontalDisplacement);
+        }
         else
+        {
             lastHeadClearanceBlocked = false;
+            lastHeadClearanceRecovering = false;
+        }
 
         Vector3 motion = horizontalDisplacement;
         motion.y = verticalVelocity * Time.deltaTime;
 
         controller.Move(motion);
+    }
+
+    /// <summary>
+    /// Returns whether head/camera movement safety should be active for the current stance.
+    /// Prone can disable this independently so the clearance sphere does not collide with the ground and freeze crawling.
+    /// </summary>
+    private bool ShouldUseHeadCameraMovementSafety()
+    {
+        return preventHeadCameraPenetration &&
+               (stance != PlayerStance.Prone || enableHeadCameraSafetyWhileProne);
+    }
+
+    /// <summary>
+    /// Returns whether head/camera yaw-rotation safety should be active for the current stance.
+    /// When prone head/camera safety is disabled, body-box rotation safety still remains active.
+    /// </summary>
+    private bool ShouldUseHeadCameraRotationSafety()
+    {
+        return preventHeadCameraRotationPenetration &&
+               (stance != PlayerStance.Prone || enableHeadCameraSafetyWhileProne);
     }
 
     /// <summary>
@@ -565,6 +595,7 @@ public class PlayerMotor : MonoBehaviour
         if (distance <= 0.00001f)
         {
             lastHeadClearanceBlocked = false;
+            lastHeadClearanceRecovering = false;
             return desiredDisplacement;
         }
 
@@ -575,6 +606,19 @@ public class PlayerMotor : MonoBehaviour
         lastHeadClearanceCastStart = origin;
         lastHeadClearanceCastEnd = origin + desiredDisplacement;
         lastHeadClearanceBlocked = false;
+        lastHeadClearanceRecovering = false;
+
+        // A moving door, an animated head target, or another external transform can place the
+        // clearance sphere slightly inside geometry between motor updates. A SphereCast that starts
+        // overlapped commonly reports a zero-distance hit in every direction, which would otherwise
+        // reduce allowed movement to zero and permanently trap the player.
+        Collider[] startingOverlaps = allowHeadClearanceOverlapRecovery
+            ? Physics.OverlapSphere(
+                origin,
+                effectiveRadius,
+                headClearanceBlockMask,
+                QueryTriggerInteraction.Ignore)
+            : Array.Empty<Collider>();
 
         RaycastHit[] hits = Physics.SphereCastAll(
             origin,
@@ -592,6 +636,30 @@ public class PlayerMotor : MonoBehaviour
         {
             if (hit.collider == null || IsOwnCollider(hit.collider))
                 continue;
+
+            bool startedOverlapping =
+                ContainsCollider(startingOverlaps, hit.collider);
+
+            if (allowHeadClearanceOverlapRecovery &&
+                startedOverlapping &&
+                IsMovingAwayFromCollider(hit.collider, origin, direction))
+            {
+                // Ignore the zero-distance contact from a collider that already contains the sphere
+                // only while the requested movement points toward that collider's nearest escape side.
+                // Other colliders are still processed normally, so recovery cannot tunnel through new geometry.
+                if (hit.distance <= headClearanceSkin + 0.001f)
+                {
+                    lastHeadClearanceRecovering = true;
+                    continue;
+                }
+            }
+
+            // A sphere that is merely touching a surface must always be allowed to move away from it.
+            if (hit.distance <= headClearanceSkin + 0.001f &&
+                Vector3.Dot(direction, hit.normal) > 0.05f)
+            {
+                continue;
+            }
 
             if (hit.distance < nearestDistance)
             {
@@ -701,7 +769,7 @@ public class PlayerMotor : MonoBehaviour
     {
         awayDirection = Vector3.zero;
 
-        if (!preventHeadCameraRotationPenetration)
+        if (!ShouldUseHeadCameraRotationSafety())
             return true;
 
         float totalAngle =
@@ -1231,6 +1299,51 @@ public class PlayerMotor : MonoBehaviour
     }
 
     /// <summary>
+    /// Returns true when a collider reference is present in an overlap result array.
+    /// </summary>
+    private static bool ContainsCollider(Collider[] colliders, Collider target)
+    {
+        if (colliders == null || target == null)
+            return false;
+
+        foreach (Collider col in colliders)
+        {
+            if (col == target)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Returns true when the requested horizontal movement points toward the nearest safe escape side
+    /// of a collider that currently overlaps the head/camera clearance sphere.
+    /// </summary>
+    private static bool IsMovingAwayFromCollider(
+        Collider collider,
+        Vector3 sphereCenter,
+        Vector3 movementDirection)
+    {
+        Vector3 away =
+            GetSafeHorizontalAwayDirection(
+                collider,
+                sphereCenter);
+
+        away.y = 0f;
+        movementDirection.y = 0f;
+
+        if (away.sqrMagnitude <= 0.000001f ||
+            movementDirection.sqrMagnitude <= 0.000001f)
+        {
+            return false;
+        }
+
+        return Vector3.Dot(
+            movementDirection.normalized,
+            away.normalized) > 0.05f;
+    }
+
+    /// <summary>
     /// Returns a horizontal direction away from a collider without calling Collider.ClosestPoint.
     /// Bounds.ClosestPoint is safe for Box, Sphere, Capsule, convex and non-convex MeshColliders.
     /// This is used only as a fallback when a physics cast did not already provide a surface normal.
@@ -1247,15 +1360,38 @@ public class PlayerMotor : MonoBehaviour
         Vector3 away = referencePoint - closestPoint;
         away.y = 0f;
 
-        // When the point is inside the AABB, Bounds.ClosestPoint returns the same point.
-        // Fall back to the bounds center so the nudge solver still gets a useful direction.
-        if (away.sqrMagnitude <= 0.000001f)
+        if (away.sqrMagnitude > 0.000001f)
+            return away;
+
+        // Bounds.ClosestPoint returns the input point while it is inside the AABB.
+        // Choose the nearest horizontal AABB face so an already-overlapping sphere gets a
+        // deterministic escape direction instead of falling back to a potentially ambiguous center vector.
+        float toMinX = Mathf.Abs(referencePoint.x - bounds.min.x);
+        float toMaxX = Mathf.Abs(bounds.max.x - referencePoint.x);
+        float toMinZ = Mathf.Abs(referencePoint.z - bounds.min.z);
+        float toMaxZ = Mathf.Abs(bounds.max.z - referencePoint.z);
+
+        float nearest = toMinX;
+        Vector3 escape = Vector3.left;
+
+        if (toMaxX < nearest)
         {
-            away = referencePoint - bounds.center;
-            away.y = 0f;
+            nearest = toMaxX;
+            escape = Vector3.right;
         }
 
-        return away;
+        if (toMinZ < nearest)
+        {
+            nearest = toMinZ;
+            escape = Vector3.back;
+        }
+
+        if (toMaxZ < nearest)
+        {
+            escape = Vector3.forward;
+        }
+
+        return escape;
     }
 
     /// <summary>
@@ -1359,7 +1495,7 @@ public class PlayerMotor : MonoBehaviour
             return false;
         }
 
-        if (preventHeadCameraRotationPenetration &&
+        if (ShouldUseHeadCameraRotationSafety() &&
             !IsHeadCameraRotationSweepClear(
                 rootPosition,
                 startRotation,
@@ -1428,7 +1564,7 @@ public class PlayerMotor : MonoBehaviour
         Vector3 headAwayDirection = Vector3.zero;
 
         bool headRotationBlocked =
-            preventHeadCameraRotationPenetration &&
+            ShouldUseHeadCameraRotationSafety() &&
             !IsHeadCameraRotationSweepClear(
                 rootPosition,
                 currentRotation,
@@ -1663,7 +1799,7 @@ public class PlayerMotor : MonoBehaviour
             return false;
         }
 
-        if (preventHeadCameraRotationPenetration &&
+        if (ShouldUseHeadCameraRotationSafety() &&
             !IsHeadClearanceTranslationClear(
                 rootPosition,
                 currentRotation,
@@ -1959,15 +2095,23 @@ public class PlayerMotor : MonoBehaviour
             Gizmos.DrawWireSphere(clearanceBasePosition, 0.025f);
             Gizmos.DrawLine(clearanceBasePosition, clearanceCenter);
 
-            // Cyan sphere = the actual physics clearance volume used by movement blocking.
-            Gizmos.color = new Color(0.2f, 0.8f, 1f, 1f);
+            // Cyan = active physics clearance. Gray = intentionally disabled while prone.
+            bool headMovementSafetyActive =
+                !Application.isPlaying || ShouldUseHeadCameraMovementSafety();
+
+            Gizmos.color = headMovementSafetyActive
+                ? new Color(0.2f, 0.8f, 1f, 1f)
+                : new Color(0.5f, 0.5f, 0.5f, 1f);
+
             Gizmos.DrawWireSphere(clearanceCenter, effectiveRadius);
 
-            if (Application.isPlaying)
+            if (Application.isPlaying && headMovementSafetyActive)
             {
                 Color clearanceColor = lastHeadClearanceBlocked
                     ? Color.red
-                    : new Color(0.2f, 0.8f, 1f, 1f);
+                    : lastHeadClearanceRecovering
+                        ? Color.green
+                        : new Color(0.2f, 0.8f, 1f, 1f);
 
                 Gizmos.color = clearanceColor;
                 Gizmos.DrawWireSphere(lastHeadClearanceCastStart, effectiveRadius);
@@ -2028,7 +2172,7 @@ public class PlayerMotor : MonoBehaviour
                         : Color.white);
             }
 
-            if (preventHeadCameraRotationPenetration)
+            if (ShouldUseHeadCameraRotationSafety())
             {
                 float effectiveRadius =
                     GetEffectiveHeadClearanceRadius();
