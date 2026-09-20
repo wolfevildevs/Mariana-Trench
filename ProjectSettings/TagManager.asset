@@ -14,10 +14,10 @@ TagManager:
   - Interactable
   - Environment
   - Walls
-  - 
-  - 
-  - 
-  - 
+  - FirstPersonHidden
+  - PlayerRamp
+  - Player
+  - StairSteps
   - 
   - 
   - 
