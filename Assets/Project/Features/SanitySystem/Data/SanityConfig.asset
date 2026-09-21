@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4578b6550c1eb074b877a8a6c6ac2c6e, type: 3}
+  m_Name: SanityConfig
+  m_EditorClassIdentifier: Assembly-CSharp::Game.Sanity.SanityConfig
+  MaxSanity: 100
+  DistortedThreshold: 70
+  PanicThreshold: 35
+  CriticalThreshold: 10
+  DarknessDrainPerSecond: 4
+  MonsterGazeDrainPerSecond: 10
+  SafeLightRecoveryPerSecond: 7
+  HidingRecoveryPerSecond: 4
+  HorrorEventDrain: 15
+  TalkToDonRecovery: 20
+  StoryMilestoneRecovery: 25
+  DarknessGraceSeconds: 2
+  MonsterGazeGraceSeconds: 0.25
+  PhobiaBuildUpSeconds: 20
+  PhobiaMinimumActiveSeconds: 4
+  PhobiaMaximumActiveSeconds: 8
+  PhobiaRecoverySeconds: 3
+  CriticalDeathDelaySeconds: 8

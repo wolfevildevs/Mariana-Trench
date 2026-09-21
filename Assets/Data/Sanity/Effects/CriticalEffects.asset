@@ -1,0 +1,174 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 0}
+  m_Name: CriticalEffects
+  m_EditorClassIdentifier: Assembly-CSharp:Game.Sanity.Effects:SanityEffectsProfile
+  profileKind: 3
+  enabled: 1
+  profileAddons: 0
+  profileDuration: 5
+  onEnterEvents: []
+  onExitEvents: []
+  fullyActiveDelay: 0
+  onFullyActiveEvents: []
+  volume:
+    displayName: Sanity_Critical_Profile
+    enabled: 1
+    playbackMode: 1
+    addons: 16
+    startDelay: 0
+    randomizeStartDelay: 0
+    minStartDelay: 0
+    maxStartDelay: 2
+    duration: 0
+    randomizeDuration: 0
+    minDuration: 1
+    maxDuration: 5
+    fadeIn: 0.5
+    fadeOut: 0.5
+    cooldown: 0
+    repeatMinInterval: 5
+    repeatMaxInterval: 12
+    playChance: 1
+    exclusiveGroup: SanityVolume
+    priority: 0
+    completeCurrentOneShotOnStateExit: 0
+    onStartEvents: []
+    onCompleteEvents: []
+    onStopEvents: []
+    volumeAddons: 1
+    volumeProfile: {fileID: 11400000, guid: f30110c85ed012d45b3bb06cf21977ba, type: 2}
+    targetWeight: 1
+    weightCurve:
+      enabled: 1
+      input: 0
+      blendMode: 1
+      wrapMode: 1
+      curveDuration: 1.3
+      curve:
+        serializedVersion: 2
+        m_Curve:
+        - serializedVersion: 3
+          time: 0
+          value: 1
+          inSlope: -0.2493107
+          outSlope: -0.2493107
+          tangentMode: 34
+          weightedMode: 0
+          inWeight: 0
+          outWeight: 0.33333334
+        - serializedVersion: 3
+          time: 0.20584045
+          value: 0.9486818
+          inSlope: -0.0048851124
+          outSlope: -0.0048851124
+          tangentMode: 0
+          weightedMode: 0
+          inWeight: 0.33333334
+          outWeight: 0.31869328
+        - serializedVersion: 3
+          time: 0.4982257
+          value: 1
+          inSlope: 0.00448253
+          outSlope: 0.00448253
+          tangentMode: 34
+          weightedMode: 0
+          inWeight: 0.33333334
+          outWeight: 0.33333334
+        - serializedVersion: 3
+          time: 0.7981583
+          value: 0.950046
+          inSlope: -0.0013916879
+          outSlope: -0.0013916879
+          tangentMode: 0
+          weightedMode: 0
+          inWeight: 0.41524938
+          outWeight: 0.33333334
+        - serializedVersion: 3
+          time: 1
+          value: 1
+          inSlope: 0.24749096
+          outSlope: 0.24749096
+          tangentMode: 34
+          weightedMode: 0
+          inWeight: 0.33333334
+          outWeight: 0
+        m_PreInfinity: 2
+        m_PostInfinity: 2
+        m_RotationOrder: 4
+  audio:
+    enabled: 1
+    effects:
+    - displayName: Critical Sound
+      enabled: 1
+      playbackMode: 0
+      addons: 16
+      startDelay: 0
+      randomizeStartDelay: 0
+      minStartDelay: 0
+      maxStartDelay: 0
+      duration: 0
+      randomizeDuration: 0
+      minDuration: 0
+      maxDuration: 0
+      fadeIn: 0.1
+      fadeOut: 0.1
+      cooldown: 0
+      repeatMinInterval: 0
+      repeatMaxInterval: 0
+      playChance: 0
+      exclusiveGroup: 
+      priority: 0
+      completeCurrentOneShotOnStateExit: 0
+      onStartEvents: []
+      onCompleteEvents: []
+      onStopEvents: []
+      audioAddons: 0
+      audioSourceBindingId: 
+      clips:
+      - {fileID: 8300000, guid: 99f7f08a8ed571e4c88e6ccdb69d8519, type: 3}
+      spatialBlend: 0
+      volume: 1
+      minVolume: 0
+      maxVolume: 0
+      pitch: 1
+      minPitch: 0
+      maxPitch: 0
+      randomPositionRadius: 0
+      localPositionOffset: {x: 0, y: 0, z: 0}
+      volumeCurve:
+        enabled: 0
+        input: 0
+        blendMode: 0
+        wrapMode: 0
+        curveDuration: 0
+        curve:
+          serializedVersion: 2
+          m_Curve: []
+          m_PreInfinity: 0
+          m_PostInfinity: 0
+          m_RotationOrder: 0
+      pitchCurve:
+        enabled: 0
+        input: 0
+        blendMode: 0
+        wrapMode: 0
+        curveDuration: 0
+        curve:
+          serializedVersion: 2
+          m_Curve: []
+          m_PreInfinity: 0
+          m_PostInfinity: 0
+          m_RotationOrder: 0
+  hallucinations:
+    enabled: 0
+    effects: []

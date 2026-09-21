@@ -1,0 +1,113 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 0}
+  m_Name: DistortedEffects
+  m_EditorClassIdentifier: Assembly-CSharp:Game.Sanity.Effects:SanityEffectsProfile
+  profileKind: 1
+  enabled: 1
+  profileAddons: 0
+  profileDuration: 5
+  onEnterEvents: []
+  onExitEvents: []
+  fullyActiveDelay: 0
+  onFullyActiveEvents: []
+  volume:
+    displayName: Sanity_Distorted_Profile
+    enabled: 1
+    playbackMode: 1
+    addons: 16
+    startDelay: 0
+    randomizeStartDelay: 0
+    minStartDelay: 0
+    maxStartDelay: 2
+    duration: 0
+    randomizeDuration: 1
+    minDuration: 1
+    maxDuration: 2
+    fadeIn: 0.5
+    fadeOut: 0.5
+    cooldown: 0
+    repeatMinInterval: 5
+    repeatMaxInterval: 12
+    playChance: 1
+    exclusiveGroup: SanityVolume
+    priority: 0
+    completeCurrentOneShotOnStateExit: 0
+    onStartEvents: []
+    onCompleteEvents: []
+    onStopEvents: []
+    volumeAddons: 1
+    volumeProfile: {fileID: 11400000, guid: f27a299b6e4c70446a0f1c343e062dcd, type: 2}
+    targetWeight: 1
+    weightCurve:
+      enabled: 1
+      input: 0
+      blendMode: 1
+      wrapMode: 1
+      curveDuration: 1
+      curve:
+        serializedVersion: 2
+        m_Curve:
+        - serializedVersion: 3
+          time: 0
+          value: 1
+          inSlope: -0.9658119
+          outSlope: -0.9658119
+          tangentMode: 34
+          weightedMode: 0
+          inWeight: 0
+          outWeight: 0.33333334
+        - serializedVersion: 3
+          time: 0.19811851
+          value: 0.8086548
+          inSlope: -0.16197315
+          outSlope: -0.16197315
+          tangentMode: 34
+          weightedMode: 0
+          inWeight: 0.33333334
+          outWeight: 0.33333334
+        - serializedVersion: 3
+          time: 0.49622643
+          value: 1
+          inSlope: -0.011081964
+          outSlope: -0.011081964
+          tangentMode: 34
+          weightedMode: 0
+          inWeight: 0.33333334
+          outWeight: 0.33333334
+        - serializedVersion: 3
+          time: 0.7981026
+          value: 0.7995453
+          inSlope: 0.16441244
+          outSlope: 0.16441244
+          tangentMode: 34
+          weightedMode: 0
+          inWeight: 0.33333334
+          outWeight: 0.33333334
+        - serializedVersion: 3
+          time: 1
+          value: 1
+          inSlope: 0.9928544
+          outSlope: 0.9928544
+          tangentMode: 34
+          weightedMode: 0
+          inWeight: 0.33333334
+          outWeight: 0
+        m_PreInfinity: 2
+        m_PostInfinity: 2
+        m_RotationOrder: 4
+  audio:
+    enabled: 0
+    effects: []
+  hallucinations:
+    enabled: 0
+    effects: []

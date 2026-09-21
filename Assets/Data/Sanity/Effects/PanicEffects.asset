@@ -1,0 +1,195 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 0}
+  m_Name: PanicEffects
+  m_EditorClassIdentifier: Assembly-CSharp:Game.Sanity.Effects:SanityEffectsProfile
+  profileKind: 2
+  enabled: 1
+  profileAddons: 0
+  profileDuration: 5
+  onEnterEvents: []
+  onExitEvents: []
+  fullyActiveDelay: 0
+  onFullyActiveEvents: []
+  volume:
+    displayName: Sanity_Panic_Profile
+    enabled: 1
+    playbackMode: 1
+    addons: 0
+    startDelay: 0
+    randomizeStartDelay: 0
+    minStartDelay: 0
+    maxStartDelay: 0
+    duration: 0
+    randomizeDuration: 0
+    minDuration: 1
+    maxDuration: 2
+    fadeIn: 1
+    fadeOut: 1
+    cooldown: 0
+    repeatMinInterval: 5
+    repeatMaxInterval: 12
+    playChance: 1
+    exclusiveGroup: SanityVolume
+    priority: 0
+    completeCurrentOneShotOnStateExit: 0
+    onStartEvents: []
+    onCompleteEvents: []
+    onStopEvents: []
+    volumeAddons: 1
+    volumeProfile: {fileID: 11400000, guid: b2a8209d27a8a8245b9e7d674359213b, type: 2}
+    targetWeight: 1
+    weightCurve:
+      enabled: 1
+      input: 0
+      blendMode: 1
+      wrapMode: 1
+      curveDuration: 1
+      curve:
+        serializedVersion: 2
+        m_Curve:
+        - serializedVersion: 3
+          time: -0.0000015904661
+          value: 0.99995446
+          inSlope: 0
+          outSlope: 0
+          tangentMode: 0
+          weightedMode: 0
+          inWeight: 0
+          outWeight: 0
+        - serializedVersion: 3
+          time: 0.26395497
+          value: 0.8724535
+          inSlope: -0.012719456
+          outSlope: -0.012719456
+          tangentMode: 0
+          weightedMode: 0
+          inWeight: 0.33333334
+          outWeight: 0.73478216
+        - serializedVersion: 3
+          time: 0.50014067
+          value: 0.99905527
+          inSlope: -0.0068983333
+          outSlope: -0.0068983333
+          tangentMode: 0
+          weightedMode: 0
+          inWeight: 0.33333334
+          outWeight: 0.3748241
+        - serializedVersion: 3
+          time: 0.77631706
+          value: 0.8727122
+          inSlope: -0.009212339
+          outSlope: -0.009212339
+          tangentMode: 0
+          weightedMode: 0
+          inWeight: 0.7237743
+          outWeight: 0.33333334
+        - serializedVersion: 3
+          time: 1
+          value: 1
+          inSlope: 1
+          outSlope: 1
+          tangentMode: 0
+          weightedMode: 0
+          inWeight: 0
+          outWeight: 0
+        m_PreInfinity: 2
+        m_PostInfinity: 2
+        m_RotationOrder: 4
+  audio:
+    enabled: 1
+    effects:
+    - displayName: Panic Whisper
+      enabled: 1
+      playbackMode: 2
+      addons: 16
+      startDelay: 0
+      randomizeStartDelay: 0
+      minStartDelay: 0
+      maxStartDelay: 0
+      duration: 0
+      randomizeDuration: 0
+      minDuration: 0
+      maxDuration: 0
+      fadeIn: 0.1
+      fadeOut: 0.1
+      cooldown: 0
+      repeatMinInterval: 0
+      repeatMaxInterval: 0
+      playChance: 1
+      exclusiveGroup: PanicAudio
+      priority: 0
+      completeCurrentOneShotOnStateExit: 0
+      onStartEvents: []
+      onCompleteEvents: []
+      onStopEvents: []
+      audioAddons: 16
+      audioSourceBindingId: Panic
+      clips:
+      - {fileID: 8300000, guid: b6a22bad7d803cc4f9e305a0b1bb6ba5, type: 3}
+      - {fileID: 8300000, guid: 6af21e9d11ae234479d48dededa42285, type: 3}
+      - {fileID: 8300000, guid: 6e413c257a99e4d4f8d535445f6e6368, type: 3}
+      - {fileID: 8300000, guid: cdbde1d0441690848baca16df8540756, type: 3}
+      spatialBlend: 1
+      volume: 1
+      minVolume: 0.4
+      maxVolume: 1
+      pitch: 0.6
+      minPitch: 0.2
+      maxPitch: 1
+      randomPositionRadius: 0
+      localPositionOffset: {x: 0, y: 0, z: 0}
+      volumeCurve:
+        enabled: 0
+        input: 0
+        blendMode: 0
+        wrapMode: 1
+        curveDuration: 0
+        curve:
+          serializedVersion: 2
+          m_Curve: []
+          m_PreInfinity: 0
+          m_PostInfinity: 0
+          m_RotationOrder: 0
+      pitchCurve:
+        enabled: 1
+        input: 0
+        blendMode: 0
+        wrapMode: 0
+        curveDuration: 0
+        curve:
+          serializedVersion: 2
+          m_Curve:
+          - serializedVersion: 3
+            time: 0
+            value: 0
+            inSlope: 2
+            outSlope: 2
+            tangentMode: 0
+            weightedMode: 0
+            inWeight: 0
+            outWeight: 0
+          - serializedVersion: 3
+            time: 1
+            value: 1
+            inSlope: 0
+            outSlope: 0
+            tangentMode: 0
+            weightedMode: 0
+            inWeight: 0
+            outWeight: 0
+          m_PreInfinity: 2
+          m_PostInfinity: 2
+          m_RotationOrder: 0
+  hallucinations:
+    enabled: 0
+    effects: []
