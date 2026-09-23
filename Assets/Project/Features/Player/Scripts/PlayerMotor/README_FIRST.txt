@@ -1,46 +1,109 @@
-PLAYER MOTOR - SAFE SPLIT
-=========================
+# PlayerMotor
 
-What this package does
-----------------------
-The original PlayerMotor was split by responsibility without changing the public PlayerMotor API or moving serialized fields to new Unity components.
+## Overview
 
-Files
------
-1. PlayerMotor.cs
-   - Serialized settings, runtime state, public API, events, lifecycle/orchestration.
+`PlayerMotor` is the main player locomotion system.
 
-2. PlayerMotor.Movement.cs
-   - Ground check, walking/running, acceleration/deceleration, jump, gravity, final movement.
+It handles the player's core movement behaviour, including:
 
-3. PlayerMotor.Stance.cs
-   - Standing/Crouching/Prone transitions, crouch/prone volumes, movement blocking, CharacterController resizing, headroom checks.
+* Walking and sprinting
+* Jumping and gravity
+* Standing, crouching, and prone stances
+* CharacterController resizing
+* Movement collision safety
+* Head / camera clearance
+* Safe player rotation
 
-4. PlayerMotor.HeadClearance.cs
-   - Head/camera movement clearance and head/camera yaw sweep checks.
+The system also exposes player state such as `IsGrounded`, `IsRunning`, `Stance`, `PlanarSpeed`, and `VerticalVelocity` for other systems like animation and camera controllers.
 
-5. PlayerMotor.RotationSafety.cs
-   - Safe yaw rotation, body/head combined rotation checks, auto-nudge, safe partial rotation.
+---
 
-6. PlayerMotor.CollisionHelpers.cs
-   - Shared own-collider/overlap/escape-direction helper methods.
+## Recent Update
 
-7. PlayerMotor.Debug.cs
-   - Editor Gizmos and debug visualization.
+Previously, all PlayerMotor logic was stored inside a single large `PlayerMotor.cs` file.
 
-Installation
-------------
-- Back up your project / commit to Git first.
-- Replace the old PlayerMotor.cs with the new PlayerMotor.cs.
-- Put all six companion PlayerMotor.*.cs files in the same Scripts folder (or any runtime Scripts folder).
-- Do NOT keep the old monolithic PlayerMotor.cs at the same time, or Unity will report duplicate members.
-- Keep your existing PlayerMotor component on the Player object. You should not need to reassign Inspector values because all serialized fields remain in PlayerMotor.cs.
-- Existing scripts that call PlayerMotor (PlayerLook, PlayerAnimationController, PlayerCameraStance, PlayerSprintFOV, PlayerAnimationEvents) keep the same public API.
+The system has now been reorganized using C# **partial classes**.
 
-Why partial classes?
---------------------
-This is the safest first refactor for an already-wired Unity player: it physically separates responsibilities while preserving the exact MonoBehaviour component, serialized field ownership, events, and public methods. It avoids a risky scene/prefab migration before we have explained and tested every subsystem.
+The functionality is split into multiple files based on responsibility:
 
-Important architectural note
-----------------------------
-This split improves maintainability and makes each responsibility much easier to understand. At runtime it is still one PlayerMotor MonoBehaviour because the files are partial definitions of the same class. Later, if desired, individual domains can be promoted into independent components after tests are in place.
+* `PlayerMotor.cs`
+
+  * Main configuration
+  * Runtime state
+  * Public properties and events
+  * Main update pipeline
+
+* `PlayerMotor.Movement.cs`
+
+  * Movement
+  * Sprinting
+  * Ground detection
+  * Jumping
+  * Gravity
+
+* `PlayerMotor.Stance.cs`
+
+  * Standing
+  * Crouching
+  * Prone
+  * CharacterController height
+  * Stance clearance
+
+* `PlayerMotor.HeadClearance.cs`
+
+  * Head and camera collision protection
+
+* `PlayerMotor.RotationSafety.cs`
+
+  * Safe player rotation
+  * Rotation collision checks
+  * Automatic clearance nudging
+
+* `PlayerMotor.CollisionHelpers.cs`
+
+  * Shared collision utility methods
+
+* `PlayerMotor.Debug.cs`
+
+  * Scene view Gizmos
+  * Collision debugging
+
+This update only reorganizes the code.
+
+All files still belong to the same `PlayerMotor` class, so Unity still sees only **one PlayerMotor component**.
+
+## Existing systems such as `PlayerLook`, `PlayerAnimationController`, and `PlayerCameraStance` can continue using the same PlayerMotor API without modification.
+
+## Setup
+
+### Required Components
+
+The Player root should contain:
+
+* `CharacterController`
+* `PlayerInputReader`
+* `PlayerMotor`
+
+`PlayerMotor` automatically looks for the required `CharacterController` and `PlayerInputReader` references if they are not manually assigned.
+
+### Important
+
+Only add **one `PlayerMotor` component** to the player.
+
+The other `PlayerMotor.*.cs` files are partial class files and must **not** be added as separate components.
+
+Keep all PlayerMotor partial files inside the project together.
+
+Do not keep the old monolithic `PlayerMotor.cs` together with the new split version, otherwise duplicate class members may cause compiler errors.
+
+---
+
+## Architecture
+
+The main execution flow remains:
+
+`Ground Check → Stance → Controller Resize → Movement → Jump → Gravity → Final Movement`
+
+The main `PlayerMotor` coordinates this pipeline while the implementation is organized across the partial files.
+
+The purpose of this update is to make the PlayerMotor easier to read, maintain, debug, and extend without changing its existing gameplay behaviour.

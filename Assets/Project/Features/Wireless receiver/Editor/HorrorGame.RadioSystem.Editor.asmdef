@@ -1,0 +1,18 @@
+{
+  "name": "HorrorGame.RadioSystem.Editor",
+  "rootNamespace": "HorrorGame.RadioSystem.Editor",
+  "references": [
+    "HorrorGame.RadioSystem"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
