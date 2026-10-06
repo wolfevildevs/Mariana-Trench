@@ -18,7 +18,7 @@ namespace HorrorGame.RadioSystem.Detection
             if (!string.IsNullOrWhiteSpace(targetId))
                 return;
 
-            targetId = $"runtime_{gameObject.scene.name}_{gameObject.GetInstanceID()}";
+            targetId = $"runtime_{gameObject.scene.name}_{Guid.NewGuid():N}";
             Debug.LogWarning(
                 $"[RadioDetectableTarget] '{name}' has no persistent TargetId. " +
                 "A runtime-only ID was generated. Assign a persistent ID before relying on future save/load restoration.",

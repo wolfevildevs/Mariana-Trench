@@ -13,4 +13,3 @@ EditorBuildSettings:
     guid: c15135fb67c29074896aa2e7bcc7eb53
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
-  m_UseUCBPForAssetBundles: 0
